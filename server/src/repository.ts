@@ -4470,7 +4470,17 @@ export class LmsRepository {
     return { totalCopies: null, link };
   }
 
-  async createLibraryResource(input: LibraryResourceInput) {
+  // A non-empty barcode has to be unique across this company's catalog — the whole point of
+  // "scan to find an item" (see library-barcode-scanner.component.ts) breaks if two records
+  // share one. An empty barcode (no scanner tag assigned) is never treated as a conflict.
+  private isLibraryBarcodeTaken(data: LmsDataStore, barcode: string, excludeResourceId?: string): boolean {
+    if (!barcode) {
+      return false;
+    }
+    return data.libraryResources.some((resource) => resource.id !== excludeResourceId && resource.barcode === barcode);
+  }
+
+  async createLibraryResource(input: LibraryResourceInput): Promise<LibraryResourceRecord | null | { status: 'barcode-taken' }> {
     const title = input.title.trim();
     const author = input.author.trim();
     const language = input.language.trim();
@@ -4480,6 +4490,11 @@ export class LmsRepository {
     }
 
     const data = await this.read();
+    const barcode = input.barcode.trim();
+    if (this.isLibraryBarcodeTaken(data, barcode)) {
+      return { status: 'barcode-taken' };
+    }
+
     const resource: LibraryResourceRecord = {
       id: `library-resource-${Date.now()}`,
       type: input.type,
@@ -4487,6 +4502,12 @@ export class LmsRepository {
       author,
       language,
       ...typeFields,
+      isbn: input.isbn.trim(),
+      publisher: input.publisher.trim(),
+      publicationYear: Number.isFinite(input.publicationYear) ? Math.round(input.publicationYear as number) : null,
+      edition: input.edition.trim(),
+      classification: input.classification.trim(),
+      barcode,
       createdOn: this.formatDisplayDate(new Date()),
     };
 
@@ -4499,7 +4520,7 @@ export class LmsRepository {
   // that would make the derived "available copies" (totalCopies minus active checkouts) go
   // negative. Changing a resource's type on an existing record is allowed (e.g. correcting a
   // miscategorized entry) provided it has no active checkouts — see the same guard below.
-  async updateLibraryResource(resourceId: string, input: LibraryResourceInput): Promise<LibraryResourceRecord | null | { status: 'copies-below-checked-out' }> {
+  async updateLibraryResource(resourceId: string, input: LibraryResourceInput): Promise<LibraryResourceRecord | null | { status: 'copies-below-checked-out' | 'barcode-taken' }> {
     const title = input.title.trim();
     const author = input.author.trim();
     const language = input.language.trim();
@@ -4522,6 +4543,11 @@ export class LmsRepository {
       return { status: 'copies-below-checked-out' };
     }
 
+    const barcode = input.barcode.trim();
+    if (this.isLibraryBarcodeTaken(data, barcode, resourceId)) {
+      return { status: 'barcode-taken' };
+    }
+
     const updatedResource: LibraryResourceRecord = {
       ...data.libraryResources[resourceIndex],
       type: input.type,
@@ -4529,6 +4555,12 @@ export class LmsRepository {
       author,
       language,
       ...typeFields,
+      isbn: input.isbn.trim(),
+      publisher: input.publisher.trim(),
+      publicationYear: Number.isFinite(input.publicationYear) ? Math.round(input.publicationYear as number) : null,
+      edition: input.edition.trim(),
+      classification: input.classification.trim(),
+      barcode,
     };
 
     data.libraryResources[resourceIndex] = updatedResource;

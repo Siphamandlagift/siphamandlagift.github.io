@@ -47,6 +47,7 @@ import { renderCourseCompletionCertificate } from './certificate-template';
 import type { StudentCertificateLicence, StudentCertificateStatus, StudentCourse } from './student-data.service';
 import { clearLmsAuthSession, combineDisplayName, companyLoginRoute, companyScopedRoute, createLmsSessionRecord, readLmsCompanyUrlSlug, readLmsSessionRecord, writeLmsCompanyUrlSlug } from './session-auth';
 import { LogoutConfirmDialogComponent } from './logout-confirm-dialog.component';
+import { LibraryBarcodeScannerComponent } from './library-barcode-scanner.component';
 import { LoadingSpinnerComponent } from './loading-spinner.component';
 import { PublishedOfferingDetailComponent } from './published-offering-detail.component';
 import { PublishedOfferingCardComponent } from './published-offering-card.component';
@@ -515,6 +516,12 @@ type LibraryResourceFormControls = {
   language: FormControl<string>;
   totalCopies: FormControl<number>;
   link: FormControl<string>;
+  isbn: FormControl<string>;
+  publisher: FormControl<string>;
+  publicationYear: FormControl<number | null>;
+  edition: FormControl<string>;
+  classification: FormControl<string>;
+  barcode: FormControl<string>;
 };
 
 type LibraryResourceFormGroup = FormGroup<LibraryResourceFormControls>;
@@ -533,7 +540,7 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
 @Component({
   selector: 'admin-profile',
-  imports: [CommonModule, ReactiveFormsModule, LogoutConfirmDialogComponent, LoadingSpinnerComponent, PublishedOfferingCardComponent, PublishedOfferingDetailComponent, PowerPointWindowComponent],
+  imports: [CommonModule, ReactiveFormsModule, LogoutConfirmDialogComponent, LoadingSpinnerComponent, PublishedOfferingCardComponent, PublishedOfferingDetailComponent, PowerPointWindowComponent, LibraryBarcodeScannerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(document:keydown.escape)': 'handleOverlayEscape()',
@@ -6296,6 +6303,13 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
               <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <span class="admin-chip">{{ managerData.libraryResources().length }} resources</span>
+                  <input
+                    type="search"
+                    class="admin-inline-search"
+                    placeholder="Search title, author, ISBN or barcode…"
+                    [value]="libraryCatalogSearchQuery()"
+                    (input)="onLibraryCatalogSearchInput($event)" />
+                  <button type="button" class="admin-secondary-btn" (click)="openBarcodeScanner()">Scan Barcode</button>
                   <button type="button" class="admin-secondary-btn" (click)="openAddLibraryResourceForm()">Add Resource</button>
                 </div>
 
@@ -6310,7 +6324,7 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   </div>
 
                   <div class="training-provider-list">
-                  @for (resource of managerData.libraryResources(); track resource.id) {
+                  @for (resource of filteredLibraryCatalog(); track resource.id) {
                     <article class="training-provider-row library-resource-row">
                       <div class="training-provider-cell training-provider-primary">
                         <span class="training-provider-avatar" aria-hidden="true">{{ resource.title[0] }}</span>
@@ -6350,7 +6364,13 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                       </div>
                     </article>
                   } @empty {
-                    <div class="admin-empty-state">No resources added yet. Click "Add Resource" to create your first catalog entry.</div>
+                    <div class="admin-empty-state">
+                      @if (managerData.libraryResources().length) {
+                        No resources match this search.
+                      } @else {
+                        No resources added yet. Click "Add Resource" to create your first catalog entry.
+                      }
+                    </div>
                   }
                   </div>
                 </div>
@@ -6440,6 +6460,13 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
               </section>
             </section>
 
+            <library-barcode-scanner
+              [open]="showBarcodeScanner()"
+              [feedback]="barcodeScanFeedback()"
+              (scanned)="onBarcodeScanned($event)"
+              (closed)="closeBarcodeScanner()">
+            </library-barcode-scanner>
+
             @if (showAddLibraryResourceModal()) {
               <div class="admin-modal-backdrop" (click)="closeAddLibraryResourceForm()">
                 <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-resource-title" (click)="$event.stopPropagation()">
@@ -6517,6 +6544,31 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   <input type="text" [formControl]="form.controls.link" placeholder="https://..." />
                 </label>
               }
+              <div class="admin-form-section-heading admin-form-span-full">Cataloguing (optional)</div>
+              <label>
+                ISBN / ISSN
+                <input type="text" [formControl]="form.controls.isbn" />
+              </label>
+              <label>
+                Publisher
+                <input type="text" [formControl]="form.controls.publisher" />
+              </label>
+              <label>
+                Publication Year
+                <input type="number" [formControl]="form.controls.publicationYear" />
+              </label>
+              <label>
+                Edition
+                <input type="text" [formControl]="form.controls.edition" />
+              </label>
+              <label>
+                Classification
+                <input type="text" [formControl]="form.controls.classification" placeholder="e.g. Dewey/LC number, subject" />
+              </label>
+              <label>
+                Barcode
+                <input type="text" [formControl]="form.controls.barcode" placeholder="Scanned or typed barcode value" />
+              </label>
             </ng-template>
           }
 
@@ -11371,6 +11423,16 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
       padding: 0.42rem 0.72rem;
       background: rgba(56, 189, 248, 0.12);
       color: #0f4c81;
+    }
+
+    .admin-inline-search {
+      flex: 1 1 14rem;
+      min-width: 10rem;
+      padding: 0.5rem 0.75rem;
+      border: 1px solid rgba(100, 116, 139, 0.3);
+      border-radius: 10px;
+      font: inherit;
+      color: #0f172a;
     }
 
     /* Training Providers panel — a simpler, fixed-column sibling of .admin-user-table (no column
@@ -18837,6 +18899,26 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly checkoutError = signal('');
   readonly activeLibraryCheckouts = computed(() => this.managerData.libraryCheckouts().filter((checkout) => checkout.status === 'checked-out'));
 
+  readonly libraryCatalogSearchQuery = signal('');
+  readonly filteredLibraryCatalog = computed(() => {
+    const query = this.libraryCatalogSearchQuery().trim().toLowerCase();
+    if (!query) {
+      return this.managerData.libraryResources();
+    }
+    return this.managerData.libraryResources().filter((resource) =>
+      resource.title.toLowerCase().includes(query)
+      || resource.author.toLowerCase().includes(query)
+      || resource.isbn.toLowerCase().includes(query)
+      || resource.barcode.toLowerCase().includes(query),
+    );
+  });
+
+  // Cataloguing's "read barcodes" feature (see library-barcode-scanner.component.ts) — the
+  // lookup itself happens entirely client-side against the catalog already in bootstrap; there's
+  // no dedicated server route for it.
+  readonly showBarcodeScanner = signal(false);
+  readonly barcodeScanFeedback = signal('');
+
   private welcomeBannerExitTimer: ReturnType<typeof setTimeout> | null = null;
   private welcomeBannerHideTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -20724,6 +20806,12 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       language: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       totalCopies: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
       link: new FormControl('', { nonNullable: true }),
+      isbn: new FormControl('', { nonNullable: true }),
+      publisher: new FormControl('', { nonNullable: true }),
+      publicationYear: new FormControl<number | null>(null),
+      edition: new FormControl('', { nonNullable: true }),
+      classification: new FormControl('', { nonNullable: true }),
+      barcode: new FormControl('', { nonNullable: true }),
     });
 
     // totalCopies only applies to a 'book'; link only to an 'electronic-resource'/'research-
@@ -20753,11 +20841,20 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       language: value.language,
       totalCopies: value.type === 'book' ? Number(value.totalCopies) : null,
       link: value.type === 'book' ? null : value.link.trim(),
+      isbn: value.isbn.trim(),
+      publisher: value.publisher.trim(),
+      publicationYear: value.publicationYear,
+      edition: value.edition.trim(),
+      classification: value.classification.trim(),
+      barcode: value.barcode.trim(),
     };
   }
 
   openAddLibraryResourceForm() {
-    this.addLibraryResourceForm.reset({ type: 'book', title: '', author: '', language: '', totalCopies: 1, link: '' });
+    this.addLibraryResourceForm.reset({
+      type: 'book', title: '', author: '', language: '', totalCopies: 1, link: '',
+      isbn: '', publisher: '', publicationYear: null, edition: '', classification: '', barcode: '',
+    });
     this.libraryResourceFormError.set('');
     this.showAddLibraryResourceModal.set(true);
   }
@@ -20777,8 +20874,8 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     try {
       await firstValueFrom(this.managerData.createLibraryResource(input));
       this.closeAddLibraryResourceForm();
-    } catch {
-      this.libraryResourceFormError.set('Could not save this resource. Please check your connection and try again.');
+    } catch (error: any) {
+      this.libraryResourceFormError.set(error?.error?.message || 'Could not save this resource. Please check your connection and try again.');
     }
   }
 
@@ -20790,6 +20887,12 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       language: resource.language,
       totalCopies: resource.totalCopies ?? 1,
       link: resource.link ?? '',
+      isbn: resource.isbn,
+      publisher: resource.publisher,
+      publicationYear: resource.publicationYear,
+      edition: resource.edition,
+      classification: resource.classification,
+      barcode: resource.barcode,
     });
     this.libraryResourceFormError.set('');
     this.editingLibraryResourceId.set(resource.id);
@@ -20884,6 +20987,34 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     } catch {
       alert('Failed to mark this book as returned. Please check your connection and try again.');
     }
+  }
+
+  onLibraryCatalogSearchInput(event: Event) {
+    this.libraryCatalogSearchQuery.set((event.target as HTMLInputElement).value);
+  }
+
+  openBarcodeScanner() {
+    this.barcodeScanFeedback.set('');
+    this.showBarcodeScanner.set(true);
+  }
+
+  closeBarcodeScanner() {
+    this.showBarcodeScanner.set(false);
+  }
+
+  // Looked up entirely against the catalog already in bootstrap (see
+  // library-barcode-scanner.component.ts's own comment) — no server round trip for this.
+  onBarcodeScanned(value: string) {
+    const scanned = value.trim();
+    const match = this.managerData.libraryResources().find((resource) => resource.barcode && resource.barcode === scanned);
+    if (!match) {
+      this.barcodeScanFeedback.set(`No catalog item matches barcode "${scanned}".`);
+      return;
+    }
+
+    this.barcodeScanFeedback.set('');
+    this.closeBarcodeScanner();
+    this.openLibraryResourceEditor(match);
   }
 
   private buildStudentInputFromForm(form: UserFormGroup): EnrollmentStudentInput {

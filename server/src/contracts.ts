@@ -680,6 +680,22 @@ export type LibraryResourceRecord = {
   language: string;
   totalCopies: number | null;
   link: string | null;
+  // Cataloguing fields below — a simplified bibliographic set (ISBN/ISSN, publisher, publication
+  // year, edition, classification/subject) inspired by standard library description, not a full
+  // MARC21 implementation. All free text/optional: a research paper or internal resource may
+  // genuinely have none of these. isbn doubles as ISSN for a periodical — one field, since the
+  // two are never both relevant to the same item.
+  isbn: string;
+  publisher: string;
+  publicationYear: number | null;
+  edition: string;
+  classification: string;
+  // The value a barcode scanner reads for this item (see library-barcode-scanner.component.ts on
+  // the client) — used only to look an existing record up quickly, entirely client-side against
+  // the catalog already in bootstrap; there's no dedicated lookup route. Unique per company when
+  // non-empty (see createLibraryResource/updateLibraryResource's own comment) — a duplicate would
+  // make a scan ambiguous. Empty string if this item has no barcode assigned.
+  barcode: string;
   createdOn: string;
 };
 

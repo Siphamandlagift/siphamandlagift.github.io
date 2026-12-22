@@ -552,6 +552,16 @@ export type LibraryResourceRecord = {
   language: string;
   totalCopies: number | null;
   link: string | null;
+  // Cataloguing fields — a simplified bibliographic set (ISBN/ISSN, publisher, publication year,
+  // edition, classification/subject), all free text/optional. isbn doubles as ISSN.
+  isbn: string;
+  publisher: string;
+  publicationYear: number | null;
+  edition: string;
+  classification: string;
+  // The value a barcode scanner reads for this item — unique per company when non-empty (see
+  // library-barcode-scanner.component.ts). Empty string if none assigned.
+  barcode: string;
   createdOn: string;
 };
 

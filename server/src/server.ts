@@ -1198,6 +1198,10 @@ const trainingProgrammeInputSchema = z.object({
 // one doesn't apply, right below) rather than made conditionally required at the schema level —
 // the real by-type validation happens in LmsRepository.normalizeLibraryResourceFields, which
 // trims/re-checks either way.
+// Cataloguing fields (isbn/publisher/publicationYear/edition/classification/barcode) are all
+// plain optional strings/numbers at the schema level — LmsRepository.createLibraryResource/
+// updateLibraryResource trim them and collapse publicationYear to null the same way
+// totalCopies/link are handled just below, rather than duplicating that normalization here.
 const libraryResourceInputSchema = z.object({
   type: z.enum(['book', 'electronic-resource', 'research-material']),
   title: z.string().min(1),
@@ -1205,10 +1209,22 @@ const libraryResourceInputSchema = z.object({
   language: z.string().min(1),
   totalCopies: z.number().int().min(1).nullable().optional(),
   link: z.string().min(1).nullable().optional(),
+  isbn: z.string().optional(),
+  publisher: z.string().optional(),
+  publicationYear: z.number().int().nullable().optional(),
+  edition: z.string().optional(),
+  classification: z.string().optional(),
+  barcode: z.string().optional(),
 }).transform((input) => ({
   ...input,
   totalCopies: input.totalCopies ?? null,
   link: input.link ?? null,
+  isbn: input.isbn ?? '',
+  publisher: input.publisher ?? '',
+  publicationYear: input.publicationYear ?? null,
+  edition: input.edition ?? '',
+  classification: input.classification ?? '',
+  barcode: input.barcode ?? '',
 }));
 
 const libraryCheckoutInputSchema = z.object({
@@ -4236,14 +4252,19 @@ app.post('/api/library/resources', requireAdministrator, requireLibraryManagemen
   try {
     const repository = request.repository!;
     const body = libraryResourceInputSchema.parse(request.body);
-    const resource = await repository.createLibraryResource(body);
+    const result = await repository.createLibraryResource(body);
 
-    if (!resource) {
+    if (!result) {
       response.status(400).json({ message: 'Title, author, language, and either a copy count (for a book) or a link (for an electronic resource/research material) are required.' });
       return;
     }
 
-    response.status(201).json(resource);
+    if ('status' in result) {
+      response.status(409).json({ message: 'Another item in this catalog already uses that barcode.' });
+      return;
+    }
+
+    response.status(201).json(result);
   } catch (error) {
     next(error);
   }
@@ -4261,7 +4282,10 @@ app.put('/api/library/resources/:resourceId', requireAdministrator, requireLibra
     }
 
     if ('status' in result) {
-      response.status(409).json({ message: 'Cannot reduce copies below the number currently checked out, or change a book with active checkouts to another type.' });
+      const message = result.status === 'barcode-taken'
+        ? 'Another item in this catalog already uses that barcode.'
+        : 'Cannot reduce copies below the number currently checked out, or change a book with active checkouts to another type.';
+      response.status(409).json({ message });
       return;
     }
 
