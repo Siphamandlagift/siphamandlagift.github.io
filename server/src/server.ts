@@ -1230,6 +1230,24 @@ const libraryResourceInputSchema = z.object({
 const libraryCheckoutInputSchema = z.object({
   bookId: z.string().min(1),
   studentId: z.string().min(1),
+  // The admin picks the loan period (see LibraryCheckoutRecord.dueDate's own comment) — the
+  // client defaults this to +14 days but always sends an explicit value, same "no server-side
+  // default" convention as createCompanySchema's dates.
+  dueDate: z.string().min(1),
+});
+
+const libraryHoldInputSchema = z.object({
+  bookId: z.string().min(1),
+  studentId: z.string().min(1),
+});
+
+const libraryFulfillHoldInputSchema = z.object({
+  dueDate: z.string().min(1),
+});
+
+const libraryFineInputSchema = z.object({
+  fineAmount: z.number().min(0),
+  fineStatus: z.enum(['none', 'owed', 'waived', 'paid']),
 });
 
 const successionDevelopmentActionSchema = z.object({
@@ -4316,20 +4334,26 @@ app.delete('/api/library/resources/:resourceId', requireAdministrator, requireLi
   }
 });
 
+// Shared by the checkout and fulfill-hold routes below — both report the same checkout-side
+// errorCodes, so this maps either result to the same response shape.
+function respondWithLibraryCheckoutError(response: express.Response, errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available'): void {
+  const messagesByCode: Record<typeof errorCode, string> = {
+    'book-not-found': 'Book not found.',
+    'not-a-book': 'Only books can be checked out — electronic resources and research material are always accessible via their link.',
+    'student-not-found': 'Learner not found.',
+    'no-copies-available': 'No copies of this book are available right now.',
+  };
+  response.status(errorCode === 'no-copies-available' ? 409 : 404).json({ message: messagesByCode[errorCode] });
+}
+
 app.post('/api/library/checkouts', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
     const repository = request.repository!;
     const body = libraryCheckoutInputSchema.parse(request.body);
-    const result = await repository.checkoutLibraryBook(body.bookId, body.studentId);
+    const result = await repository.checkoutLibraryBook(body.bookId, body.studentId, body.dueDate);
 
     if ('errorCode' in result) {
-      const messagesByCode: Record<typeof result.errorCode, string> = {
-        'book-not-found': 'Book not found.',
-        'not-a-book': 'Only books can be checked out — electronic resources and research material are always accessible via their link.',
-        'student-not-found': 'Learner not found.',
-        'no-copies-available': 'No copies of this book are available right now.',
-      };
-      response.status(result.errorCode === 'no-copies-available' ? 409 : 404).json({ message: messagesByCode[result.errorCode] });
+      respondWithLibraryCheckoutError(response, result.errorCode);
       return;
     }
 
@@ -4348,6 +4372,106 @@ app.put('/api/library/checkouts/:checkoutId/return', requireAdministrator, requi
       response.status(result.errorCode === 'not-found' ? 404 : 409).json({
         message: result.errorCode === 'not-found' ? 'Checkout record not found.' : 'This copy has already been returned.',
       });
+      return;
+    }
+
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/checkouts/:checkoutId/fine', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryFineInputSchema.parse(request.body);
+    const result = await repository.setLibraryCheckoutFine(request.params['checkoutId'] as string, body.fineAmount, body.fineStatus);
+
+    if ('errorCode' in result) {
+      response.status(404).json({ message: 'Checkout record not found.' });
+      return;
+    }
+
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Circulation and user services' "notices": deliberately admin-triggered, not automatic — see
+// sendLibraryOverdueNotice's own comment.
+app.post('/api/library/checkouts/:checkoutId/notice', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.sendLibraryOverdueNotice(request.params['checkoutId'] as string);
+
+    if ('errorCode' in result) {
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({
+        message: result.errorCode === 'not-found' ? 'Checkout record not found.' : 'This copy has already been returned.',
+      });
+      return;
+    }
+
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Circulation and user services' "holds" (= "bookings" in the feature request) — admin-only, see
+// LibraryHoldRecord's own comment. Rides along in GET /api/bootstrap, same convention as
+// checkouts — no dedicated list route.
+app.post('/api/library/holds', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryHoldInputSchema.parse(request.body);
+    const result = await repository.createLibraryHold(body.bookId, body.studentId);
+
+    if ('errorCode' in result) {
+      response.status(404).json({ message: result.errorCode === 'book-not-found' ? 'Book not found.' : result.errorCode === 'not-a-book' ? 'Only books can be held — electronic resources and research material are always accessible via their link.' : 'Learner not found.' });
+      return;
+    }
+
+    response.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/holds/:holdId/cancel', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.cancelLibraryHold(request.params['holdId'] as string);
+
+    if ('errorCode' in result) {
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({
+        message: result.errorCode === 'not-found' ? 'Hold not found.' : 'This hold has already been fulfilled or cancelled.',
+      });
+      return;
+    }
+
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/holds/:holdId/fulfill', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryFulfillHoldInputSchema.parse(request.body);
+    const result = await repository.fulfillLibraryHold(request.params['holdId'] as string, body.dueDate);
+
+    if ('errorCode' in result) {
+      if (result.errorCode === 'not-found') {
+        response.status(404).json({ message: 'Hold not found.' });
+        return;
+      }
+      if (result.errorCode === 'not-pending') {
+        response.status(409).json({ message: 'This hold has already been fulfilled or cancelled.' });
+        return;
+      }
+      respondWithLibraryCheckoutError(response, result.errorCode);
       return;
     }
 

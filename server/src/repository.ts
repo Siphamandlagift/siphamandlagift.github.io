@@ -84,6 +84,8 @@ import {
   LibraryResourceInput,
   LibraryResourceRecord,
   LibraryCheckoutRecord,
+  LibraryFineStatus,
+  LibraryHoldRecord,
 } from './contracts.js';
 
 const configuredDataDirectory = process.env['LMS_DATA_DIRECTORY']?.trim();
@@ -122,6 +124,7 @@ export const firestoreCollectionNames = [
   'trainingProgrammes',
   'libraryResources',
   'libraryCheckouts',
+  'libraryHolds',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -251,6 +254,33 @@ function createSuccessionNotification(role: SuccessionRoleRecord): StudentNotifi
     badge: 'Succession',
     title: "You've been earmarked for a role",
     body: `You've been identified as a potential successor for ${role.title}. View your succession status on your profile.`,
+    dateLabel: 'Just now',
+    createdAt: new Date().toISOString(),
+    unread: true,
+  };
+}
+
+// Circulation and user services' "notices" (see the Library Management System design decision):
+// deliberately in-app only, and deliberately admin-triggered rather than automatic — there's no
+// background job in this app that could notice a due date has passed on its own.
+function createLibraryHoldReadyNotification(hold: LibraryHoldRecord, resource: LibraryResourceRecord): StudentNotificationRecord {
+  return {
+    id: `library-hold-${hold.id}`,
+    badge: 'Library',
+    title: 'Your hold is ready',
+    body: `"${resource.title}" has been checked out to you.`,
+    dateLabel: 'Just now',
+    createdAt: new Date().toISOString(),
+    unread: true,
+  };
+}
+
+function createLibraryOverdueNotification(checkout: LibraryCheckoutRecord, resource: LibraryResourceRecord): StudentNotificationRecord {
+  return {
+    id: `library-overdue-${checkout.id}-${Date.now()}`,
+    badge: 'Library',
+    title: 'Overdue library item',
+    body: `"${resource.title}" was due back on ${checkout.dueDate}. Please return it as soon as possible.`,
     dateLabel: 'Just now',
     createdAt: new Date().toISOString(),
     unread: true,
@@ -1399,6 +1429,7 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     trainingProgrammes: data.trainingProgrammes ?? defaults.trainingProgrammes,
     libraryResources: data.libraryResources ?? defaults.libraryResources,
     libraryCheckouts: data.libraryCheckouts ?? defaults.libraryCheckouts,
+    libraryHolds: data.libraryHolds ?? defaults.libraryHolds,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1644,6 +1675,7 @@ export class LmsRepository {
         // admin management concern, not something to hand to a training manager (there's no
         // separate "librarian" role in v1).
         libraryCheckouts: isAdministrator ? data.libraryCheckouts : [],
+        libraryHolds: isAdministrator ? data.libraryHolds : [],
       };
     }
 
@@ -4583,11 +4615,11 @@ export class LmsRepository {
     return { status: 'deleted' };
   }
 
-  // Error results use `errorCode`, not `status` — LibraryCheckoutRecord already has its own
-  // `status` field ('checked-out' | 'returned'), so a shared `status` key on the error branch
-  // would make `'status' in result` true for the success case too.
-  async checkoutLibraryBook(bookId: string, studentId: string): Promise<LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' }> {
-    const data = await this.read();
+  // Shared by checkoutLibraryBook and fulfillLibraryHold below — both ultimately just hand one
+  // copy of one book to one student, the only difference being whether a pending hold triggered
+  // it. Mutates and writes `data` itself (the caller has already read it) so fulfillLibraryHold
+  // can fold the hold-status update into the very same write.
+  private performLibraryCheckout(data: LmsDataStore, bookId: string, studentId: string, dueDate: string): LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' } {
     const book = data.libraryResources.find((entry) => entry.id === bookId);
     if (!book) {
       return { errorCode: 'book-not-found' };
@@ -4614,11 +4646,27 @@ export class LmsRepository {
       status: 'checked-out',
       checkedOutAt: new Date().toISOString(),
       returnedAt: null,
+      dueDate,
+      fineAmount: 0,
+      fineStatus: 'none',
     };
 
     data.libraryCheckouts.push(checkout);
-    await this.write(data);
     return checkout;
+  }
+
+  // Error results use `errorCode`, not `status` — LibraryCheckoutRecord already has its own
+  // `status` field ('checked-out' | 'returned'), so a shared `status` key on the error branch
+  // would make `'status' in result` true for the success case too.
+  async checkoutLibraryBook(bookId: string, studentId: string, dueDate: string): Promise<LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' }> {
+    const data = await this.read();
+    const result = this.performLibraryCheckout(data, bookId, studentId, dueDate);
+    if ('errorCode' in result) {
+      return result;
+    }
+
+    await this.write(data);
+    return result;
   }
 
   async returnLibraryCheckout(checkoutId: string): Promise<LibraryCheckoutRecord | { errorCode: 'not-found' | 'already-returned' }> {
@@ -4640,6 +4688,149 @@ export class LmsRepository {
     data.libraryCheckouts[checkoutIndex] = updatedCheckout;
     await this.write(data);
     return updatedCheckout;
+  }
+
+  // Circulation and user services' fines: deliberately manual (see the Library Management
+  // System design decision) — this just records whatever amount/status the admin entered, with
+  // no automatic calculation from how overdue the checkout is.
+  async setLibraryCheckoutFine(checkoutId: string, fineAmount: number, fineStatus: LibraryFineStatus): Promise<LibraryCheckoutRecord | { errorCode: 'not-found' }> {
+    const data = await this.read();
+    const checkoutIndex = data.libraryCheckouts.findIndex((entry) => entry.id === checkoutId);
+    if (checkoutIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+
+    const updatedCheckout: LibraryCheckoutRecord = {
+      ...data.libraryCheckouts[checkoutIndex],
+      fineAmount: Math.max(0, fineAmount),
+      fineStatus,
+    };
+
+    data.libraryCheckouts[checkoutIndex] = updatedCheckout;
+    await this.write(data);
+    return updatedCheckout;
+  }
+
+  // Admin-triggered only (see the Library Management System design decision) — there's no
+  // background job in this app that could notice a due date has passed on its own, so the admin
+  // decides when to actually send one. Refuses a notice for anything already returned, but
+  // deliberately doesn't require the item to actually be overdue — a courtesy reminder a day or
+  // two before the due date is a legitimate admin call too.
+  async sendLibraryOverdueNotice(checkoutId: string): Promise<{ status: 'sent' } | { errorCode: 'not-found' | 'already-returned' }> {
+    const data = await this.read();
+    const checkout = data.libraryCheckouts.find((entry) => entry.id === checkoutId);
+    if (!checkout) {
+      return { errorCode: 'not-found' };
+    }
+    if (checkout.status === 'returned') {
+      return { errorCode: 'already-returned' };
+    }
+
+    const resource = data.libraryResources.find((entry) => entry.id === checkout.bookId);
+    const studentIndex = data.students.findIndex((entry) => entry.id === checkout.studentId);
+    if (!resource || studentIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+
+    data.students[studentIndex] = {
+      ...data.students[studentIndex],
+      notifications: [createLibraryOverdueNotification(checkout, resource), ...data.students[studentIndex].notifications],
+    };
+    await this.write(data);
+    return { status: 'sent' };
+  }
+
+  // Circulation and user services' "holds" (admin-only — see LibraryHoldRecord's own comment).
+  async createLibraryHold(bookId: string, studentId: string): Promise<LibraryHoldRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' }> {
+    const data = await this.read();
+    const book = data.libraryResources.find((entry) => entry.id === bookId);
+    if (!book) {
+      return { errorCode: 'book-not-found' };
+    }
+    if (book.type !== 'book') {
+      return { errorCode: 'not-a-book' };
+    }
+    if (!data.students.some((student) => student.id === studentId)) {
+      return { errorCode: 'student-not-found' };
+    }
+
+    const hold: LibraryHoldRecord = {
+      id: `library-hold-${Date.now()}`,
+      bookId,
+      studentId,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+      fulfilledAt: null,
+      cancelledAt: null,
+      checkoutId: null,
+    };
+
+    data.libraryHolds.push(hold);
+    await this.write(data);
+    return hold;
+  }
+
+  async cancelLibraryHold(holdId: string): Promise<LibraryHoldRecord | { errorCode: 'not-found' | 'not-pending' }> {
+    const data = await this.read();
+    const holdIndex = data.libraryHolds.findIndex((entry) => entry.id === holdId);
+    if (holdIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    if (data.libraryHolds[holdIndex].status !== 'pending') {
+      return { errorCode: 'not-pending' };
+    }
+
+    const updatedHold: LibraryHoldRecord = {
+      ...data.libraryHolds[holdIndex],
+      status: 'cancelled',
+      cancelledAt: new Date().toISOString(),
+    };
+
+    data.libraryHolds[holdIndex] = updatedHold;
+    await this.write(data);
+    return updatedHold;
+  }
+
+  // Converts a pending hold into an actual checkout (reusing performLibraryCheckout's own
+  // availability/type/student checks) and notifies the student their hold is ready — one write
+  // for both the new checkout and the hold's own status change, so they can't end up
+  // inconsistent (a fulfilled hold with no matching checkout, or vice versa) if a write failed
+  // partway through.
+  async fulfillLibraryHold(holdId: string, dueDate: string): Promise<LibraryHoldRecord | { errorCode: 'not-found' | 'not-pending' | 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' }> {
+    const data = await this.read();
+    const holdIndex = data.libraryHolds.findIndex((entry) => entry.id === holdId);
+    if (holdIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const hold = data.libraryHolds[holdIndex];
+    if (hold.status !== 'pending') {
+      return { errorCode: 'not-pending' };
+    }
+
+    const checkoutResult = this.performLibraryCheckout(data, hold.bookId, hold.studentId, dueDate);
+    if ('errorCode' in checkoutResult) {
+      return checkoutResult;
+    }
+
+    const resource = data.libraryResources.find((entry) => entry.id === hold.bookId);
+    const studentIndex = data.students.findIndex((entry) => entry.id === hold.studentId);
+    if (resource && studentIndex !== -1) {
+      data.students[studentIndex] = {
+        ...data.students[studentIndex],
+        notifications: [createLibraryHoldReadyNotification(hold, resource), ...data.students[studentIndex].notifications],
+      };
+    }
+
+    const updatedHold: LibraryHoldRecord = {
+      ...hold,
+      status: 'fulfilled',
+      fulfilledAt: new Date().toISOString(),
+      checkoutId: checkoutResult.id,
+    };
+    data.libraryHolds[holdIndex] = updatedHold;
+
+    await this.write(data);
+    return updatedHold;
   }
 
   protected formatDisplayDate(date: Date) {
@@ -4762,6 +4953,7 @@ class FirestoreLmsRepository extends LmsRepository {
       trainingProgrammes,
       libraryResources,
       libraryCheckouts,
+      libraryHolds,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -4782,6 +4974,7 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('trainingProgrammes'),
       this.readCollection('libraryResources'),
       this.readCollection('libraryCheckouts'),
+      this.readCollection('libraryHolds'),
     ]);
 
     const hasStoredCollections = [
@@ -4803,6 +4996,7 @@ class FirestoreLmsRepository extends LmsRepository {
       trainingProgrammes,
       libraryResources,
       libraryCheckouts,
+      libraryHolds,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -4836,6 +5030,7 @@ class FirestoreLmsRepository extends LmsRepository {
       trainingProgrammes,
       libraryResources,
       libraryCheckouts,
+      libraryHolds,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,

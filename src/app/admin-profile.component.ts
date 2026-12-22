@@ -37,6 +37,8 @@ import {
   LibraryResourceRecord,
   LibraryResourceType,
   LibraryCheckoutRecord,
+  LibraryFineStatus,
+  LibraryHoldRecord,
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
@@ -6404,13 +6406,17 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                       }
                     </select>
                   </label>
+                  <label>
+                    Due Date
+                    <input type="date" [formControl]="checkoutDueDateControl" />
+                  </label>
 
                   @if (checkoutError()) {
                     <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ checkoutError() }}</div>
                   }
 
                   <div class="admin-form-actions">
-                    <button type="submit" class="admin-primary-btn" [disabled]="checkingOutBook() || checkoutBookIdControl.invalid || checkoutStudentIdControl.invalid">
+                    <button type="submit" class="admin-primary-btn" [disabled]="checkingOutBook() || checkoutBookIdControl.invalid || checkoutStudentIdControl.invalid || checkoutDueDateControl.invalid">
                       {{ checkingOutBook() ? 'Checking out…' : 'Check out' }}
                     </button>
                   </div>
@@ -6423,16 +6429,17 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 </div>
 
                 <div class="training-provider-table-wrap">
-                  <div class="training-provider-row library-checkout-row training-provider-table-head">
+                  <div class="training-provider-row library-checkout-active-row training-provider-table-head">
                     <span>Book</span>
                     <span>Learner</span>
-                    <span>Checked Out</span>
+                    <span>Due Date</span>
+                    <span>Fine</span>
                     <span>Actions</span>
                   </div>
 
                   <div class="training-provider-list">
                   @for (checkout of activeLibraryCheckouts(); track checkout.id) {
-                    <article class="training-provider-row library-checkout-row">
+                    <article class="training-provider-row library-checkout-active-row">
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Book</div>
                         <span>{{ libraryBookTitle(checkout.bookId) }}</span>
@@ -6442,13 +6449,23 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                         <span>{{ libraryStudentName(checkout.studentId) }}</span>
                       </div>
                       <div class="training-provider-cell">
-                        <div class="admin-user-field-label">Checked Out</div>
-                        <span>{{ checkout.checkedOutAt | date: 'mediumDate' }}</span>
+                        <div class="admin-user-field-label">Due Date</div>
+                        <span class="provider-status-pill" [class.provider-status-pill-expired]="isLibraryCheckoutOverdue(checkout)" [class.provider-status-pill-active]="!isLibraryCheckoutOverdue(checkout)">
+                          {{ checkout.dueDate }}{{ isLibraryCheckoutOverdue(checkout) ? ' (overdue)' : '' }}
+                        </span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Fine</div>
+                        <span>{{ checkout.fineStatus === 'none' ? '—' : (checkout.fineStatus + ' R' + checkout.fineAmount) }}</span>
                       </div>
                       <div class="training-provider-cell training-provider-actions-cell">
                         <div class="admin-user-field-label">Actions</div>
                         <div class="admin-user-actions">
                           <button type="button" class="admin-inline-btn" (click)="markLibraryCheckoutReturned(checkout)">Mark Returned</button>
+                          <button type="button" class="admin-inline-btn" (click)="openLibraryFineEditor(checkout)">Record Fine</button>
+                          @if (isLibraryCheckoutOverdue(checkout)) {
+                            <button type="button" class="admin-inline-btn" (click)="sendLibraryOverdueNotice(checkout)">Send Notice</button>
+                          }
                         </div>
                       </div>
                     </article>
@@ -6458,6 +6475,122 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   </div>
                 </div>
               </section>
+
+              <section class="admin-section-card">
+                <div class="section-heading-block">
+                  <p class="eyebrow">Holds</p>
+                </div>
+
+                <form class="admin-edit-form" (ngSubmit)="submitCreateLibraryHold()">
+                  <label>
+                    Book
+                    <select [formControl]="holdBookIdControl">
+                      <option value="" disabled>-- Select a book --</option>
+                      @for (book of managerData.libraryResources(); track book.id) {
+                        @if (book.type === 'book') {
+                          <option [value]="book.id">{{ book.title }}</option>
+                        }
+                      }
+                    </select>
+                  </label>
+                  <label>
+                    Learner
+                    <select [formControl]="holdStudentIdControl">
+                      <option value="" disabled>-- Select a learner --</option>
+                      @for (student of managerData.students(); track student.id) {
+                        <option [value]="student.id">{{ student.name }} {{ student.surname }}</option>
+                      }
+                    </select>
+                  </label>
+
+                  @if (holdError()) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ holdError() }}</div>
+                  }
+
+                  <div class="admin-form-actions">
+                    <button type="submit" class="admin-primary-btn" [disabled]="creatingHold() || holdBookIdControl.invalid || holdStudentIdControl.invalid">
+                      {{ creatingHold() ? 'Creating…' : 'Create Hold' }}
+                    </button>
+                  </div>
+                </form>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row library-checkout-row training-provider-table-head">
+                    <span>Book</span>
+                    <span>Learner</span>
+                    <span>Requested</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (hold of pendingLibraryHolds(); track hold.id) {
+                    <article class="training-provider-row library-checkout-row">
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Book</div>
+                        <span>{{ libraryBookTitle(hold.bookId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Learner</div>
+                        <span>{{ libraryStudentName(hold.studentId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Requested</div>
+                        <span>{{ hold.createdAt | date: 'mediumDate' }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" [disabled]="libraryAvailableCopiesById(hold.bookId) <= 0" (click)="submitFulfillLibraryHold(hold)">Fulfill</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="submitCancelLibraryHold(hold)">Cancel</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No pending holds.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+
+              <section class="admin-section-card">
+                <div class="section-heading-block">
+                  <p class="eyebrow">Borrower Lookup</p>
+                </div>
+
+                <label class="admin-edit-form-span-2">
+                  Learner
+                  <select [value]="borrowerLookupStudentId()" (change)="onBorrowerLookupStudentChange($event)">
+                    <option value="">-- Select a learner --</option>
+                    @for (student of managerData.students(); track student.id) {
+                      <option [value]="student.id">{{ student.name }} {{ student.surname }}</option>
+                    }
+                  </select>
+                </label>
+
+                @if (borrowerLookupStudentId()) {
+                  <div class="borrower-lookup-summary">
+                    <div class="borrower-lookup-block">
+                      <h4>Checked out ({{ borrowerCheckouts().length }})</h4>
+                      @for (checkout of borrowerCheckouts(); track checkout.id) {
+                        <p>{{ libraryBookTitle(checkout.bookId) }} — due {{ checkout.dueDate }}{{ isLibraryCheckoutOverdue(checkout) ? ' (overdue)' : '' }}</p>
+                      } @empty {
+                        <p class="admin-field-hint">Nothing currently checked out.</p>
+                      }
+                    </div>
+                    <div class="borrower-lookup-block">
+                      <h4>Pending holds ({{ borrowerHolds().length }})</h4>
+                      @for (hold of borrowerHolds(); track hold.id) {
+                        <p>{{ libraryBookTitle(hold.bookId) }}</p>
+                      } @empty {
+                        <p class="admin-field-hint">No pending holds.</p>
+                      }
+                    </div>
+                    <div class="borrower-lookup-block">
+                      <h4>Fines owed: R{{ borrowerFinesOwed() }}</h4>
+                    </div>
+                  </div>
+                }
+              </section>
             </section>
 
             <library-barcode-scanner
@@ -6466,6 +6599,40 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
               (scanned)="onBarcodeScanned($event)"
               (closed)="closeBarcodeScanner()">
             </library-barcode-scanner>
+
+            @if (editingFineCheckoutId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibraryFineEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-fine-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-fine-title">Record Fine</h2>
+                  </div>
+
+                  @if (fineFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+
+                  <form class="admin-edit-form" (ngSubmit)="saveLibraryFineEdit()">
+                    <label>
+                      Amount (R)
+                      <input type="number" min="0" step="0.01" [formControl]="fineAmountControl" />
+                    </label>
+                    <label>
+                      Status
+                      <select [formControl]="fineStatusControl">
+                        <option value="none">None</option>
+                        <option value="owed">Owed</option>
+                        <option value="waived">Waived</option>
+                        <option value="paid">Paid</option>
+                      </select>
+                    </label>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn">Save</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryFineEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
 
             @if (showAddLibraryResourceModal()) {
               <div class="admin-modal-backdrop" (click)="closeAddLibraryResourceForm()">
@@ -11435,6 +11602,25 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
       color: #0f172a;
     }
 
+    .borrower-lookup-summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+
+    .borrower-lookup-block h4 {
+      margin: 0 0 0.5rem;
+      font-size: 0.85rem;
+      color: #0f172a;
+    }
+
+    .borrower-lookup-block p {
+      margin: 0 0 0.3rem;
+      font-size: 0.85rem;
+      color: #334155;
+    }
+
     /* Training Providers panel — a simpler, fixed-column sibling of .admin-user-table (no column
        picker, so no need for its CSS-variable-driven column count). Desktop gets a real header
        row (.training-provider-table-head) with the column titles once; each data row's own
@@ -11584,6 +11770,10 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
     .library-checkout-row {
       grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1fr);
+    }
+
+    .library-checkout-active-row {
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.3fr);
     }
 
     .library-resource-row {
@@ -18895,9 +19085,48 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly libraryResourceFormError = signal('');
   readonly checkoutBookIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly checkoutStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly checkoutDueDateControl = new FormControl(this.libraryDateString(14), { nonNullable: true, validators: [Validators.required] });
   readonly checkingOutBook = signal(false);
   readonly checkoutError = signal('');
   readonly activeLibraryCheckouts = computed(() => this.managerData.libraryCheckouts().filter((checkout) => checkout.status === 'checked-out'));
+
+  // Circulation and user services: holds (admin-only — see LibraryHoldRecord's own comment).
+  readonly holdBookIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly holdStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly creatingHold = signal(false);
+  readonly holdError = signal('');
+  readonly pendingLibraryHolds = computed(() => this.managerData.libraryHolds().filter((hold) => hold.status === 'pending'));
+
+  // Circulation and user services: fines (deliberately manual, see LibraryCheckoutRecord's own
+  // comment) — edited through this one small modal rather than an inline-expand row, same
+  // pattern as the Add/Edit Resource modal above.
+  readonly editingFineCheckoutId = signal<string | null>(null);
+  readonly fineAmountControl = new FormControl(0, { nonNullable: true, validators: [Validators.min(0)] });
+  readonly fineStatusControl = new FormControl<LibraryFineStatus>('none', { nonNullable: true });
+  readonly fineFormError = signal('');
+
+  // Circulation and user services: "manage user accounts" — a per-student circulation summary
+  // (their active checkouts, pending holds, fines owed) rather than a separate patron database;
+  // the student record already IS the user account. A plain signal (not a FormControl) because
+  // the computeds below need to react to it, and FormControl.value isn't itself a signal.
+  readonly borrowerLookupStudentId = signal('');
+  readonly borrowerCheckouts = computed(() => {
+    const studentId = this.borrowerLookupStudentId();
+    return studentId ? this.managerData.libraryCheckouts().filter((checkout) => checkout.studentId === studentId && checkout.status === 'checked-out') : [];
+  });
+  readonly borrowerHolds = computed(() => {
+    const studentId = this.borrowerLookupStudentId();
+    return studentId ? this.managerData.libraryHolds().filter((hold) => hold.studentId === studentId && hold.status === 'pending') : [];
+  });
+  readonly borrowerFinesOwed = computed(() => {
+    const studentId = this.borrowerLookupStudentId();
+    if (!studentId) {
+      return 0;
+    }
+    return this.managerData.libraryCheckouts()
+      .filter((checkout) => checkout.studentId === studentId && checkout.fineStatus === 'owed')
+      .reduce((total, checkout) => total + checkout.fineAmount, 0);
+  });
 
   readonly libraryCatalogSearchQuery = signal('');
   readonly filteredLibraryCatalog = computed(() => {
@@ -20961,19 +21190,42 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     return book ? book.title : 'Unknown book';
   }
 
+  // "YYYY-MM-DD" for today/today+days — bare dates, same convention as every other date field in
+  // this app (e.g. SubscriptionRecord.startDate/endDate) — never a full ISO timestamp.
+  private libraryDateString(daysFromNow: number): string {
+    const date = new Date();
+    date.setDate(date.getDate() + daysFromNow);
+    return date.toISOString().slice(0, 10);
+  }
+
+  isLibraryCheckoutOverdue(checkout: LibraryCheckoutRecord): boolean {
+    return checkout.status === 'checked-out' && checkout.dueDate < this.libraryDateString(0);
+  }
+
+  libraryAvailableCopiesById(resourceId: string): number {
+    const resource = this.managerData.libraryResources().find((entry) => entry.id === resourceId);
+    return resource ? this.libraryAvailableCopies(resource) : 0;
+  }
+
   async submitLibraryCheckout() {
-    if (this.checkoutBookIdControl.invalid || this.checkoutStudentIdControl.invalid || this.checkingOutBook()) {
+    if (this.checkoutBookIdControl.invalid || this.checkoutStudentIdControl.invalid || this.checkoutDueDateControl.invalid || this.checkingOutBook()) {
       this.checkoutBookIdControl.markAsTouched();
       this.checkoutStudentIdControl.markAsTouched();
+      this.checkoutDueDateControl.markAsTouched();
       return;
     }
 
     this.checkingOutBook.set(true);
     this.checkoutError.set('');
     try {
-      await firstValueFrom(this.managerData.checkoutLibraryBook({ bookId: this.checkoutBookIdControl.value, studentId: this.checkoutStudentIdControl.value }));
+      await firstValueFrom(this.managerData.checkoutLibraryBook({
+        bookId: this.checkoutBookIdControl.value,
+        studentId: this.checkoutStudentIdControl.value,
+        dueDate: this.checkoutDueDateControl.value,
+      }));
       this.checkoutBookIdControl.reset('');
       this.checkoutStudentIdControl.reset('');
+      this.checkoutDueDateControl.reset(this.libraryDateString(14));
     } catch (error: any) {
       this.checkoutError.set(error?.error?.message || 'Could not check out this book. Please check your connection and try again.');
     } finally {
@@ -20987,6 +21239,85 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     } catch {
       alert('Failed to mark this book as returned. Please check your connection and try again.');
     }
+  }
+
+  openLibraryFineEditor(checkout: LibraryCheckoutRecord) {
+    this.fineAmountControl.setValue(checkout.fineAmount);
+    this.fineStatusControl.setValue(checkout.fineStatus);
+    this.fineFormError.set('');
+    this.editingFineCheckoutId.set(checkout.id);
+  }
+
+  cancelLibraryFineEdit() {
+    this.editingFineCheckoutId.set(null);
+  }
+
+  async saveLibraryFineEdit() {
+    const checkoutId = this.editingFineCheckoutId();
+    if (!checkoutId || this.fineAmountControl.invalid) {
+      return;
+    }
+
+    this.fineFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.setLibraryCheckoutFine(checkoutId, Number(this.fineAmountControl.value), this.fineStatusControl.value));
+      this.cancelLibraryFineEdit();
+    } catch (error: any) {
+      this.fineFormError.set(error?.error?.message || 'Could not save this fine. Please check your connection and try again.');
+    }
+  }
+
+  async sendLibraryOverdueNotice(checkout: LibraryCheckoutRecord) {
+    try {
+      await firstValueFrom(this.managerData.sendLibraryOverdueNotice(checkout.id));
+    } catch {
+      alert('Failed to send this notice. Please check your connection and try again.');
+    }
+  }
+
+  async submitCreateLibraryHold() {
+    if (this.holdBookIdControl.invalid || this.holdStudentIdControl.invalid || this.creatingHold()) {
+      this.holdBookIdControl.markAsTouched();
+      this.holdStudentIdControl.markAsTouched();
+      return;
+    }
+
+    this.creatingHold.set(true);
+    this.holdError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibraryHold({ bookId: this.holdBookIdControl.value, studentId: this.holdStudentIdControl.value }));
+      this.holdBookIdControl.reset('');
+      this.holdStudentIdControl.reset('');
+    } catch (error: any) {
+      this.holdError.set(error?.error?.message || 'Could not create this hold. Please check your connection and try again.');
+    } finally {
+      this.creatingHold.set(false);
+    }
+  }
+
+  async submitFulfillLibraryHold(hold: LibraryHoldRecord) {
+    try {
+      await firstValueFrom(this.managerData.fulfillLibraryHold(hold.id, this.libraryDateString(14)));
+    } catch (error: any) {
+      alert(error?.error?.message || 'Could not fulfil this hold. Please check your connection and try again.');
+    }
+  }
+
+  async submitCancelLibraryHold(hold: LibraryHoldRecord) {
+    const shouldCancel = confirm(`Cancel the hold on "${this.libraryBookTitle(hold.bookId)}" for ${this.libraryStudentName(hold.studentId)}?`);
+    if (!shouldCancel) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.cancelLibraryHold(hold.id));
+    } catch {
+      alert('Failed to cancel this hold. Please check your connection and try again.');
+    }
+  }
+
+  onBorrowerLookupStudentChange(event: Event) {
+    this.borrowerLookupStudentId.set((event.target as HTMLSelectElement).value);
   }
 
   onLibraryCatalogSearchInput(event: Event) {

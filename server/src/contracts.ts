@@ -704,9 +704,7 @@ export type LibraryResourceInput = Omit<LibraryResourceRecord, 'id' | 'createdOn
 export type LibraryCheckoutStatus = 'checked-out' | 'returned';
 
 // One copy of one book, out to one learner. Only ever created against a 'book'-type resource —
-// electronic resources/research material have nothing to check out. v1 is deliberately manual —
-// no due dates, fines or reservations (see the Library Management System design decision) — so
-// this is the whole record.
+// electronic resources/research material have nothing to check out.
 export type LibraryCheckoutRecord = {
   id: string;
   bookId: string;
@@ -714,6 +712,36 @@ export type LibraryCheckoutRecord = {
   status: LibraryCheckoutStatus;
   checkedOutAt: string;
   returnedAt: string | null;
+  // Bare "YYYY-MM-DD" (no time component, same convention as SubscriptionRecord.startDate/
+  // endDate) — the admin picks the loan period when checking a book out (see
+  // libraryCheckoutInputSchema). "Overdue" is never stored; it's always derived by comparing
+  // this to today, same reasoning as availableCopies never being stored.
+  dueDate: string;
+  // Circulation and user services' fines: deliberately manual (see the Library Management
+  // System design decision) — the admin enters/waives an amount themselves; nothing here is
+  // calculated automatically from how overdue the item is.
+  fineAmount: number;
+  fineStatus: LibraryFineStatus;
+};
+
+export type LibraryFineStatus = 'none' | 'owed' | 'waived' | 'paid';
+
+export type LibraryHoldStatus = 'pending' | 'fulfilled' | 'cancelled';
+
+// Circulation and user services' "holds" (= "bookings" in the feature request — same concept,
+// one name): admin-only, same as checkouts — there's no student-facing request action (see the
+// Library Management System design decision). The admin reserves a 'book'-type resource for a
+// specific student, then later either fulfils it (converts it into a LibraryCheckoutRecord,
+// linked via checkoutId) or cancels it.
+export type LibraryHoldRecord = {
+  id: string;
+  bookId: string;
+  studentId: string;
+  status: LibraryHoldStatus;
+  createdAt: string;
+  fulfilledAt: string | null;
+  cancelledAt: string | null;
+  checkoutId: string | null;
 };
 
 export type SuccessionDevelopmentAction = {
@@ -1121,6 +1149,7 @@ export type LmsDataStore = {
   trainingProgrammes: TrainingProgrammeRecord[];
   libraryResources: LibraryResourceRecord[];
   libraryCheckouts: LibraryCheckoutRecord[];
+  libraryHolds: LibraryHoldRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1203,6 +1232,9 @@ export type LmsBootstrapResponse = {
   // not something to surface on the shared roster (libraryResources/libraryAvailableCopies above
   // are the privacy-safe projection every role gets instead).
   libraryCheckouts: LibraryCheckoutRecord[];
+  // Administrator only, same reasoning as libraryCheckouts above — a hold also names a specific
+  // student, and there's no student-facing request/hold action in v1.
+  libraryHolds: LibraryHoldRecord[];
 };
 
 export type StudentSnapshotResponse = {

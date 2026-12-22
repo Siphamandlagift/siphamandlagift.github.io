@@ -40,6 +40,8 @@ import type {
   LibraryResourceInput,
   LibraryResourceRecord,
   LibraryCheckoutRecord,
+  LibraryFineStatus,
+  LibraryHoldRecord,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -110,6 +112,8 @@ export type LmsBootstrapResponse = {
   // server-side and LmsBootstrapResponse's own comment in contracts.ts): the raw checkout record
   // names the borrowing student.
   libraryCheckouts?: LibraryCheckoutRecord[];
+  // Administrator only, same reasoning as libraryCheckouts above.
+  libraryHolds?: LibraryHoldRecord[];
   // Added by the server's /api/bootstrap route handler — see plan-features.ts's own comment on
   // `plan` above; this flag is independent of plan (it's a separate add-on toggle).
   libraryManagementEnabled?: boolean;
@@ -729,12 +733,32 @@ export class LmsBackendService {
     return this.http.delete<void>(`${this.config.baseUrl}/library/resources/${resourceId}`);
   }
 
-  checkoutLibraryBook(input: { bookId: string; studentId: string }): Observable<LibraryCheckoutRecord> {
+  checkoutLibraryBook(input: { bookId: string; studentId: string; dueDate: string }): Observable<LibraryCheckoutRecord> {
     return this.http.post<LibraryCheckoutRecord>(`${this.config.baseUrl}/library/checkouts`, input);
   }
 
   returnLibraryCheckout(checkoutId: string): Observable<LibraryCheckoutRecord> {
     return this.http.put<LibraryCheckoutRecord>(`${this.config.baseUrl}/library/checkouts/${checkoutId}/return`, {});
+  }
+
+  setLibraryCheckoutFine(checkoutId: string, fineAmount: number, fineStatus: LibraryFineStatus): Observable<LibraryCheckoutRecord> {
+    return this.http.put<LibraryCheckoutRecord>(`${this.config.baseUrl}/library/checkouts/${checkoutId}/fine`, { fineAmount, fineStatus });
+  }
+
+  sendLibraryOverdueNotice(checkoutId: string): Observable<{ status: 'sent' }> {
+    return this.http.post<{ status: 'sent' }>(`${this.config.baseUrl}/library/checkouts/${checkoutId}/notice`, {});
+  }
+
+  createLibraryHold(input: { bookId: string; studentId: string }): Observable<LibraryHoldRecord> {
+    return this.http.post<LibraryHoldRecord>(`${this.config.baseUrl}/library/holds`, input);
+  }
+
+  cancelLibraryHold(holdId: string): Observable<LibraryHoldRecord> {
+    return this.http.put<LibraryHoldRecord>(`${this.config.baseUrl}/library/holds/${holdId}/cancel`, {});
+  }
+
+  fulfillLibraryHold(holdId: string, dueDate: string): Observable<LibraryHoldRecord> {
+    return this.http.put<LibraryHoldRecord>(`${this.config.baseUrl}/library/holds/${holdId}/fulfill`, { dueDate });
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {

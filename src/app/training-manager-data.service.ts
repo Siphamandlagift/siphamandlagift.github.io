@@ -569,6 +569,8 @@ export type LibraryResourceInput = Omit<LibraryResourceRecord, 'id' | 'createdOn
 
 export type LibraryCheckoutStatus = 'checked-out' | 'returned';
 
+export type LibraryFineStatus = 'none' | 'owed' | 'waived' | 'paid';
+
 export type LibraryCheckoutRecord = {
   id: string;
   bookId: string;
@@ -576,6 +578,26 @@ export type LibraryCheckoutRecord = {
   status: LibraryCheckoutStatus;
   checkedOutAt: string;
   returnedAt: string | null;
+  // Bare "YYYY-MM-DD" — "overdue" is derived client-side by comparing this to today, never stored.
+  dueDate: string;
+  // Circulation and user services' fines — deliberately manual, admin-entered.
+  fineAmount: number;
+  fineStatus: LibraryFineStatus;
+};
+
+export type LibraryHoldStatus = 'pending' | 'fulfilled' | 'cancelled';
+
+// Circulation and user services' "holds" (= "bookings") — admin-only, same reasoning as
+// LibraryCheckoutRecord: there's no student-facing request action.
+export type LibraryHoldRecord = {
+  id: string;
+  bookId: string;
+  studentId: string;
+  status: LibraryHoldStatus;
+  createdAt: string;
+  fulfilledAt: string | null;
+  cancelledAt: string | null;
+  checkoutId: string | null;
 };
 
 export type SuccessionDevelopmentAction = {
@@ -774,6 +796,8 @@ export class TrainingManagerDataService {
   // Administrator only — empty for a training manager or student (see getBootstrap server-side);
   // the raw checkout record names the borrowing student.
   private readonly libraryCheckoutsSignal = signal<LibraryCheckoutRecord[]>([]);
+  // Administrator only, same reasoning as libraryCheckouts above.
+  private readonly libraryHoldsSignal = signal<LibraryHoldRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
 
@@ -1010,6 +1034,7 @@ export class TrainingManagerDataService {
   readonly libraryResources = this.libraryResourcesSignal.asReadonly();
   readonly libraryAvailableCopies = this.libraryAvailableCopiesSignal.asReadonly();
   readonly libraryCheckouts = this.libraryCheckoutsSignal.asReadonly();
+  readonly libraryHolds = this.libraryHoldsSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
   // but an exact === comparison would silently show zero requests if they ever drift apart
@@ -1499,6 +1524,7 @@ export class TrainingManagerDataService {
         this.libraryResourcesSignal.set(bootstrap.libraryResources ?? []);
         this.libraryAvailableCopiesSignal.set(bootstrap.libraryAvailableCopies ?? {});
         this.libraryCheckoutsSignal.set(bootstrap.libraryCheckouts ?? []);
+        this.libraryHoldsSignal.set(bootstrap.libraryHolds ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -3723,6 +3749,7 @@ export class TrainingManagerDataService {
           this.libraryResourcesSignal.set(bootstrap.libraryResources ?? []);
           this.libraryAvailableCopiesSignal.set(bootstrap.libraryAvailableCopies ?? {});
           this.libraryCheckoutsSignal.set(bootstrap.libraryCheckouts ?? []);
+          this.libraryHoldsSignal.set(bootstrap.libraryHolds ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no
@@ -4036,7 +4063,7 @@ export class TrainingManagerDataService {
     );
   }
 
-  checkoutLibraryBook(input: { bookId: string; studentId: string }): Observable<LibraryCheckoutRecord> {
+  checkoutLibraryBook(input: { bookId: string; studentId: string; dueDate: string }): Observable<LibraryCheckoutRecord> {
     return this.backend.checkoutLibraryBook(input).pipe(
       tap((checkout) => this.libraryCheckoutsSignal.update((checkouts) => [...checkouts, checkout])),
     );
@@ -4045,6 +4072,42 @@ export class TrainingManagerDataService {
   returnLibraryCheckout(checkoutId: string): Observable<LibraryCheckoutRecord> {
     return this.backend.returnLibraryCheckout(checkoutId).pipe(
       tap((checkout) => this.libraryCheckoutsSignal.update((checkouts) => checkouts.map((entry) => (entry.id === checkout.id ? checkout : entry)))),
+    );
+  }
+
+  setLibraryCheckoutFine(checkoutId: string, fineAmount: number, fineStatus: LibraryFineStatus): Observable<LibraryCheckoutRecord> {
+    return this.backend.setLibraryCheckoutFine(checkoutId, fineAmount, fineStatus).pipe(
+      tap((checkout) => this.libraryCheckoutsSignal.update((checkouts) => checkouts.map((entry) => (entry.id === checkout.id ? checkout : entry)))),
+    );
+  }
+
+  sendLibraryOverdueNotice(checkoutId: string): Observable<{ status: 'sent' }> {
+    return this.backend.sendLibraryOverdueNotice(checkoutId);
+  }
+
+  createLibraryHold(input: { bookId: string; studentId: string }): Observable<LibraryHoldRecord> {
+    return this.backend.createLibraryHold(input).pipe(
+      tap((hold) => this.libraryHoldsSignal.update((holds) => [...holds, hold])),
+    );
+  }
+
+  cancelLibraryHold(holdId: string): Observable<LibraryHoldRecord> {
+    return this.backend.cancelLibraryHold(holdId).pipe(
+      tap((hold) => this.libraryHoldsSignal.update((holds) => holds.map((entry) => (entry.id === hold.id ? hold : entry)))),
+    );
+  }
+
+  fulfillLibraryHold(holdId: string, dueDate: string): Observable<LibraryHoldRecord> {
+    return this.backend.fulfillLibraryHold(holdId, dueDate).pipe(
+      tap((hold) => {
+        this.libraryHoldsSignal.update((holds) => holds.map((entry) => (entry.id === hold.id ? hold : entry)));
+        if (hold.checkoutId) {
+          // The server created a real checkout as part of fulfilling this hold — bootstrap would
+          // eventually pick it up on its own next poll, but refreshing now means the Checked Out
+          // table reflects it immediately instead of looking like the hold vanished into nothing.
+          this.refreshForCurrentSession();
+        }
+      }),
     );
   }
 
