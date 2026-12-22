@@ -33,6 +33,9 @@ import {
   TrainingProviderRecord,
   TrainingProgrammeInput,
   TrainingProgrammeRecord,
+  LibraryBookInput,
+  LibraryBookRecord,
+  LibraryCheckoutRecord,
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
@@ -51,7 +54,7 @@ import { resolvePowerPointUploadType } from './powerpoint-preview';
 import { isFeatureAllowedForPlan } from './plan-features';
 import { readCompanyScopedCache, writeCompanyScopedCache } from './company-scoped-storage';
 
-type AdminPanel = 'dashboard' | 'users' | 'reports' | 'succession' | 'settings' | 'courses' | 'enrollment' | 'training-providers' | 'training-programmes';
+type AdminPanel = 'dashboard' | 'users' | 'reports' | 'succession' | 'settings' | 'courses' | 'enrollment' | 'training-providers' | 'training-programmes' | 'library';
 
 type UserColumnId =
   | 'email' | 'department' | 'group' | 'learningStatus' | 'access'
@@ -504,6 +507,14 @@ type TrainingProgrammeFormControls = {
 
 type TrainingProgrammeFormGroup = FormGroup<TrainingProgrammeFormControls>;
 
+type LibraryBookFormControls = {
+  title: FormControl<string>;
+  author: FormControl<string>;
+  totalCopies: FormControl<number>;
+};
+
+type LibraryBookFormGroup = FormGroup<LibraryBookFormControls>;
+
 /** Best-effort "First Last" display name derived from the logged-in username/email,
  *  used when there's no richer profile name available for this account yet. */
 function deriveDisplayNameFromIdentity(username: string | undefined, email: string | undefined): string {
@@ -698,6 +709,12 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                       <path d="M12 3.5 20.5 8 12 12.5 3.5 8 12 3.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
                       <path d="M3.5 12 12 16.5 20.5 12" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
                       <path d="M3.5 16 12 20.5 20.5 16" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                    </svg>
+                  }
+                  @case ('library') {
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                      <path d="M4 5.5c2.2-1 4.6-1 6.8 0v13c-2.2-1-4.6-1-6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <path d="M20 5.5c-2.2-1-4.6-1-6.8 0v13c2.2-1 4.6-1 6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
                     </svg>
                   }
                 }
@@ -6266,6 +6283,209 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
             </ng-template>
           }
 
+          @if (selectedPanel() === 'library') {
+            <section class="admin-panel">
+              <div class="section-heading-block">
+                <p class="eyebrow">Library</p>
+              </div>
+
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <span class="admin-chip">{{ managerData.libraryBooks().length }} titles</span>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLibraryBookForm()">Add Book</button>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row library-book-row training-provider-table-head">
+                    <span>Title</span>
+                    <span>Author</span>
+                    <span>Total Copies</span>
+                    <span>Available</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (book of managerData.libraryBooks(); track book.id) {
+                    <article class="training-provider-row library-book-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ book.title[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Title</div>
+                          <div class="training-provider-name">{{ book.title }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Author</div>
+                        <span>{{ book.author }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Total Copies</div>
+                        <span>{{ book.totalCopies }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Available</div>
+                        <span class="provider-status-pill" [class.provider-status-pill-active]="libraryAvailableCopies(book) > 0" [class.provider-status-pill-expired]="libraryAvailableCopies(book) <= 0">
+                          {{ libraryAvailableCopies(book) }}
+                        </span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibraryBookEditor(book)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryBook(book)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No books added yet. Click "Add Book" to create your first catalog entry.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+
+              <section class="admin-section-card">
+                <div class="section-heading-block">
+                  <p class="eyebrow">Checkout a book</p>
+                </div>
+
+                <form class="admin-edit-form" (ngSubmit)="submitLibraryCheckout()">
+                  <label>
+                    Book
+                    <select [formControl]="checkoutBookIdControl">
+                      <option value="" disabled>-- Select a book --</option>
+                      @for (book of managerData.libraryBooks(); track book.id) {
+                        <option [value]="book.id" [disabled]="libraryAvailableCopies(book) <= 0">
+                          {{ book.title }} ({{ libraryAvailableCopies(book) }} available)
+                        </option>
+                      }
+                    </select>
+                  </label>
+                  <label>
+                    Learner
+                    <select [formControl]="checkoutStudentIdControl">
+                      <option value="" disabled>-- Select a learner --</option>
+                      @for (student of managerData.students(); track student.id) {
+                        <option [value]="student.id">{{ student.name }} {{ student.surname }}</option>
+                      }
+                    </select>
+                  </label>
+
+                  @if (checkoutError()) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ checkoutError() }}</div>
+                  }
+
+                  <div class="admin-form-actions">
+                    <button type="submit" class="admin-primary-btn" [disabled]="checkingOutBook() || checkoutBookIdControl.invalid || checkoutStudentIdControl.invalid">
+                      {{ checkingOutBook() ? 'Checking out…' : 'Check out' }}
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              <section class="admin-section-card">
+                <div class="section-heading-block">
+                  <p class="eyebrow">Checked out</p>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row library-checkout-row training-provider-table-head">
+                    <span>Book</span>
+                    <span>Learner</span>
+                    <span>Checked Out</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (checkout of activeLibraryCheckouts(); track checkout.id) {
+                    <article class="training-provider-row library-checkout-row">
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Book</div>
+                        <span>{{ libraryBookTitle(checkout.bookId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Learner</div>
+                        <span>{{ libraryStudentName(checkout.studentId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Checked Out</div>
+                        <span>{{ checkout.checkedOutAt | date: 'mediumDate' }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="markLibraryCheckoutReturned(checkout)">Mark Returned</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No books are currently checked out.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+            </section>
+
+            @if (showAddLibraryBookModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibraryBookForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-book-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-library-book-title">Add Book</h2>
+                    <span>Manual entry</span>
+                  </div>
+
+                  @if (libraryBookFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+
+                  <form class="admin-edit-form" [formGroup]="addLibraryBookForm" (ngSubmit)="saveNewLibraryBook()">
+                    <ng-container [ngTemplateOutlet]="libraryBookFormFields" [ngTemplateOutletContext]="{ form: addLibraryBookForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibraryBookForm.invalid">Save book</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibraryBookForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibraryBookId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibraryBookEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-book-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-book-title">Edit Book</h2>
+                  </div>
+
+                  @if (libraryBookFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+
+                  <form class="admin-edit-form" [formGroup]="libraryBookEditForm" (ngSubmit)="saveLibraryBookEdit()">
+                    <ng-container [ngTemplateOutlet]="libraryBookFormFields" [ngTemplateOutletContext]="{ form: libraryBookEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="libraryBookEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryBookEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #libraryBookFormFields let-form="form">
+              <label>
+                Title
+                <input type="text" [formControl]="form.controls.title" />
+              </label>
+              <label>
+                Author
+                <input type="text" [formControl]="form.controls.author" />
+              </label>
+              <label>
+                Total Copies
+                <input type="number" min="1" [formControl]="form.controls.totalCopies" />
+              </label>
+            </ng-template>
+          }
+
           @if (selectedPanel() === 'settings') {
             <section class="admin-panel">
               <section class="admin-section-card">
@@ -11264,6 +11484,10 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
     .training-programme-row {
       grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
+    }
+
+    .library-checkout-row {
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1fr);
     }
 
     .training-programme-linked-courses {
@@ -16609,6 +16833,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     if (panel === 'succession' && !isFeatureAllowedForPlan(this.managerData.plan(), 'admin-succession')) {
       return;
     }
+    if (panel === 'library' && !this.managerData.libraryManagementEnabled()) {
+      return;
+    }
     // Mirrors training-manager-profile.component.ts's own selectPanel teardown for the same
     // reason it existed there: leaving the course builder open mid-edit while browsing away to
     // another panel and back would otherwise resurface stale in-progress state.
@@ -16677,13 +16904,17 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     { label: 'Succession Planning', value: 'succession' },
     { label: 'Training Providers', value: 'training-providers' },
     { label: 'Training Programmes', value: 'training-programmes' },
+    { label: 'Library', value: 'library' },
     { label: 'LMS Settings', value: 'settings' },
   ];
   // Succession Planning is the only whole nav item a plan can hide today (see plan-features.ts)
   // — Reports and LMS Settings stay visible but show a narrower menu inside themselves for a
-  // restricted plan (see selectedReportView's/selectedSettingsSection's own menus).
+  // restricted plan (see selectedReportView's/selectedSettingsSection's own menus). Library is
+  // hidden the same way, but on libraryManagementEnabled — an independent add-on toggle, not a
+  // plan-gated feature (see requireLibraryManagement server-side).
   readonly navItems = computed(() => this.allNavItems.filter((item) =>
-    item.value !== 'succession' || isFeatureAllowedForPlan(this.managerData.plan(), 'admin-succession'),
+    (item.value !== 'succession' || isFeatureAllowedForPlan(this.managerData.plan(), 'admin-succession'))
+    && (item.value !== 'library' || this.managerData.libraryManagementEnabled()),
   ));
   readonly extendedReportsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-reports-extended'));
   readonly hrIntegrationSettingsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-hr-integration'));
@@ -18556,6 +18787,17 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly showAddTrainingProgrammeModal = signal(false);
   readonly editingTrainingProgrammeId = signal<string | null>(null);
   readonly trainingProgrammeFormError = signal('');
+
+  readonly addLibraryBookForm = this.createLibraryBookForm();
+  readonly libraryBookEditForm = this.createLibraryBookForm();
+  readonly showAddLibraryBookModal = signal(false);
+  readonly editingLibraryBookId = signal<string | null>(null);
+  readonly libraryBookFormError = signal('');
+  readonly checkoutBookIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly checkoutStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly checkingOutBook = signal(false);
+  readonly checkoutError = signal('');
+  readonly activeLibraryCheckouts = computed(() => this.managerData.libraryCheckouts().filter((checkout) => checkout.status === 'checked-out'));
 
   private welcomeBannerExitTimer: ReturnType<typeof setTimeout> | null = null;
   private welcomeBannerHideTimer: ReturnType<typeof setTimeout> | null = null;
@@ -20433,6 +20675,131 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       }
     } catch {
       alert(`Failed to delete "${programme.name}". Please check your connection and try again.`);
+    }
+  }
+
+  private createLibraryBookForm(): LibraryBookFormGroup {
+    return new FormGroup<LibraryBookFormControls>({
+      title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      author: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      totalCopies: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
+    });
+  }
+
+  private buildLibraryBookInputFromForm(form: LibraryBookFormGroup): LibraryBookInput {
+    const value = form.getRawValue();
+    return { title: value.title, author: value.author, totalCopies: Number(value.totalCopies) };
+  }
+
+  openAddLibraryBookForm() {
+    this.addLibraryBookForm.reset({ title: '', author: '', totalCopies: 1 });
+    this.libraryBookFormError.set('');
+    this.showAddLibraryBookModal.set(true);
+  }
+
+  closeAddLibraryBookForm() {
+    this.showAddLibraryBookModal.set(false);
+  }
+
+  async saveNewLibraryBook() {
+    if (this.addLibraryBookForm.invalid) {
+      this.addLibraryBookForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryBookFormError.set('');
+    const input = this.buildLibraryBookInputFromForm(this.addLibraryBookForm);
+    try {
+      await firstValueFrom(this.managerData.createLibraryBook(input));
+      this.closeAddLibraryBookForm();
+    } catch {
+      this.libraryBookFormError.set('Could not save this book. Please check your connection and try again.');
+    }
+  }
+
+  openLibraryBookEditor(book: LibraryBookRecord) {
+    this.libraryBookEditForm.setValue({ title: book.title, author: book.author, totalCopies: book.totalCopies });
+    this.libraryBookFormError.set('');
+    this.editingLibraryBookId.set(book.id);
+  }
+
+  cancelLibraryBookEdit() {
+    this.editingLibraryBookId.set(null);
+  }
+
+  async saveLibraryBookEdit() {
+    const bookId = this.editingLibraryBookId();
+    if (!bookId || this.libraryBookEditForm.invalid) {
+      this.libraryBookEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryBookFormError.set('');
+    const input = this.buildLibraryBookInputFromForm(this.libraryBookEditForm);
+    try {
+      await firstValueFrom(this.managerData.updateLibraryBook(bookId, input));
+      this.cancelLibraryBookEdit();
+    } catch (error: any) {
+      this.libraryBookFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibraryBook(book: LibraryBookRecord) {
+    const shouldDelete = confirm(`Remove "${book.title}" from the library catalog?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryBook(book.id));
+      if (this.editingLibraryBookId() === book.id) {
+        this.cancelLibraryBookEdit();
+      }
+    } catch (error: any) {
+      alert(error?.error?.message || `Failed to remove "${book.title}". Please check your connection and try again.`);
+    }
+  }
+
+  libraryAvailableCopies(book: LibraryBookRecord): number {
+    const activeCount = this.managerData.libraryCheckouts().filter((checkout) => checkout.bookId === book.id && checkout.status === 'checked-out').length;
+    return book.totalCopies - activeCount;
+  }
+
+  libraryStudentName(studentId: string): string {
+    const student = this.managerData.students().find((entry) => entry.id === studentId);
+    return student ? `${student.name} ${student.surname}`.trim() : 'Unknown learner';
+  }
+
+  libraryBookTitle(bookId: string): string {
+    const book = this.managerData.libraryBooks().find((entry) => entry.id === bookId);
+    return book ? book.title : 'Unknown book';
+  }
+
+  async submitLibraryCheckout() {
+    if (this.checkoutBookIdControl.invalid || this.checkoutStudentIdControl.invalid || this.checkingOutBook()) {
+      this.checkoutBookIdControl.markAsTouched();
+      this.checkoutStudentIdControl.markAsTouched();
+      return;
+    }
+
+    this.checkingOutBook.set(true);
+    this.checkoutError.set('');
+    try {
+      await firstValueFrom(this.managerData.checkoutLibraryBook({ bookId: this.checkoutBookIdControl.value, studentId: this.checkoutStudentIdControl.value }));
+      this.checkoutBookIdControl.reset('');
+      this.checkoutStudentIdControl.reset('');
+    } catch (error: any) {
+      this.checkoutError.set(error?.error?.message || 'Could not check out this book. Please check your connection and try again.');
+    } finally {
+      this.checkingOutBook.set(false);
+    }
+  }
+
+  async markLibraryCheckoutReturned(checkout: LibraryCheckoutRecord) {
+    try {
+      await firstValueFrom(this.managerData.returnLibraryCheckout(checkout.id));
+    } catch {
+      alert('Failed to mark this book as returned. Please check your connection and try again.');
     }
   }
 

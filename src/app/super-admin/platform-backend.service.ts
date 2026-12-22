@@ -41,6 +41,14 @@ export type CompanyDocument = {
   slot?: CompanyDocumentSlot;
 };
 
+// Library Management is a separate add-on module, independent of `subscription` above — see
+// CompanyRecord.libraryManagement's own comment in the server's contracts.ts. 'basic' is its only
+// tier for now; absent entirely until a Super Admin turns it on for the first time.
+export type CompanyLibraryManagement = {
+  enabled: boolean;
+  tier: 'basic';
+};
+
 export type CompanyWithUsage = {
   id: string;
   name: string;
@@ -54,6 +62,7 @@ export type CompanyWithUsage = {
   slug?: string;
   cost?: CompanyCostSettings;
   documents?: CompanyDocument[];
+  libraryManagement?: CompanyLibraryManagement;
 };
 
 export type PlatformLoginRequest = {
@@ -234,6 +243,10 @@ export class PlatformBackendService {
 
   updateSubscription(companyId: string, patch: UpdateCompanySubscriptionRequest) {
     return this.http.patch<CompanyWithUsage>(`${this.baseUrl}/companies/${encodeURIComponent(companyId)}/subscription`, patch);
+  }
+
+  updateLibraryManagement(companyId: string, enabled: boolean) {
+    return this.http.patch<CompanyWithUsage>(`${this.baseUrl}/companies/${encodeURIComponent(companyId)}/library-management`, { enabled });
   }
 
   createCompanyAdmin(companyId: string, input: CreateCompanyAdminRequest) {

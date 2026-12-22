@@ -52,6 +52,9 @@ declare global {
       authIdentity?: AuthenticatedIdentity | null;
       repository?: LmsRepository;
       companyPlan?: SubscriptionPlan;
+      // Whether this company's Super Admin has switched the Library Management add-on on — see
+      // requireLibraryManagement. Independent of companyPlan; not one of plan-features.ts's gates.
+      libraryManagementEnabled?: boolean;
     }
   }
 }
@@ -264,7 +267,7 @@ async function attachRequestContext(request: express.Request, response: express.
     return;
   }
 
-  const { active, plan } = await getCompanySubscriptionContext(identity.companyId);
+  const { active, plan, libraryManagementEnabled } = await getCompanySubscriptionContext(identity.companyId);
   if (!active) {
     // reason is a stable field the client's interceptor matches on (see lms-auth.interceptor.ts)
     // to force a logout-with-explanation instead of leaving an already-open session showing
@@ -275,6 +278,7 @@ async function attachRequestContext(request: express.Request, response: express.
 
   request.repository = createLmsRepository(identity.companyId);
   request.companyPlan = plan;
+  request.libraryManagementEnabled = libraryManagementEnabled;
   next();
 }
 
@@ -290,6 +294,18 @@ function requirePlanFeature(feature: GatedFeature) {
 
     next();
   };
+}
+
+// Library Management is a separate per-company add-on, not one of plan-features.ts's plan-tier
+// gates — a Super Admin switches it on independently of which subscription plan a company is on
+// (see updateLibraryManagementSetting in platform-repository.ts and attachRequestContext above).
+function requireLibraryManagement(request: express.Request, response: express.Response, next: express.NextFunction) {
+  if (!request.libraryManagementEnabled) {
+    response.status(403).json({ message: 'Library Management is not enabled for your company.' });
+    return;
+  }
+
+  next();
 }
 
 // requireAuth only proves the caller has SOME valid session — it never checks role or ownership.
@@ -1174,6 +1190,19 @@ const trainingProgrammeInputSchema = z.object({
   status: z.enum(['Active', 'Draft', 'Archived', 'Under Review']),
   versionRevisionDate: z.string(),
   owner: z.string(),
+});
+
+// Library Management: a flat, admin-owned book catalog — same reasoning as
+// trainingProviderInputSchema above, reused for both create and update.
+const libraryBookInputSchema = z.object({
+  title: z.string().min(1),
+  author: z.string().min(1),
+  totalCopies: z.number().int().min(1),
+});
+
+const libraryCheckoutInputSchema = z.object({
+  bookId: z.string().min(1),
+  studentId: z.string().min(1),
 });
 
 const successionDevelopmentActionSchema = z.object({
@@ -2264,8 +2293,9 @@ app.get('/api/bootstrap', async (request, response, next) => {
     const bootstrap = await repository.getBootstrap(getAuthenticatedIdentity(request));
     // plan rides along here (rather than a separate endpoint) since bootstrap is already the
     // "give the client everything it needs on load" call every profile makes — the client uses
-    // it to hide plan-gated nav items (see plan-features.ts on both sides).
-    response.json({ ...bootstrap, plan: request.companyPlan });
+    // it to hide plan-gated nav items (see plan-features.ts on both sides). libraryManagementEnabled
+    // rides along the same way, for the independent Library Management add-on nav item.
+    response.json({ ...bootstrap, plan: request.companyPlan, libraryManagementEnabled: request.libraryManagementEnabled === true });
   } catch (error) {
     next(error);
   }
@@ -4179,6 +4209,112 @@ app.delete('/api/training-programmes/:programmeId', requireAdministrator, async 
     }
 
     response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Library Management: an independent per-company add-on (see requireLibraryManagement), not
+// gated by subscription plan like the requirePlanFeature routes elsewhere in this file. Admin
+// only for v1 — there's no separate "librarian" role, and the catalog/checkout data isn't shared
+// with the general manager/student roster (see getBootstrap's isAdministrator-only library
+// fields). The catalog and checkout list both ride along in GET /api/bootstrap, same convention
+// as Training Providers above — no dedicated list routes here.
+app.post('/api/library/books', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryBookInputSchema.parse(request.body);
+    const book = await repository.createLibraryBook(body);
+
+    if (!book) {
+      response.status(400).json({ message: 'Title, author and at least one copy are required.' });
+      return;
+    }
+
+    response.status(201).json(book);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/books/:bookId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryBookInputSchema.parse(request.body);
+    const result = await repository.updateLibraryBook(request.params['bookId'] as string, body);
+
+    if (!result) {
+      response.status(404).json({ message: 'Book not found.' });
+      return;
+    }
+
+    if ('status' in result) {
+      response.status(409).json({ message: 'Cannot reduce copies below the number currently checked out.' });
+      return;
+    }
+
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/books/:bookId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.deleteLibraryBook(request.params['bookId'] as string);
+
+    if (result.status === 'not-found') {
+      response.status(404).json({ message: 'Book not found.' });
+      return;
+    }
+
+    if (result.status === 'has-active-checkouts') {
+      response.status(409).json({ message: 'This book has copies still checked out — they must be returned before it can be removed.' });
+      return;
+    }
+
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/checkouts', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryCheckoutInputSchema.parse(request.body);
+    const result = await repository.checkoutLibraryBook(body.bookId, body.studentId);
+
+    if ('errorCode' in result) {
+      const messagesByCode: Record<typeof result.errorCode, string> = {
+        'book-not-found': 'Book not found.',
+        'student-not-found': 'Learner not found.',
+        'no-copies-available': 'No copies of this book are available right now.',
+      };
+      response.status(result.errorCode === 'no-copies-available' ? 409 : 404).json({ message: messagesByCode[result.errorCode] });
+      return;
+    }
+
+    response.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/checkouts/:checkoutId/return', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.returnLibraryCheckout(request.params['checkoutId'] as string);
+
+    if ('errorCode' in result) {
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({
+        message: result.errorCode === 'not-found' ? 'Checkout record not found.' : 'This copy has already been returned.',
+      });
+      return;
+    }
+
+    response.json(result);
   } catch (error) {
     next(error);
   }

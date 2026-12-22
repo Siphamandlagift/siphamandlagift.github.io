@@ -37,6 +37,9 @@ import type {
   TrainingProviderRecord,
   TrainingProgrammeInput,
   TrainingProgrammeRecord,
+  LibraryBookInput,
+  LibraryBookRecord,
+  LibraryCheckoutRecord,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -98,6 +101,13 @@ export type LmsBootstrapResponse = {
   successorNominations?: SuccessorNominationRecord[];
   trainingProviders?: TrainingProviderRecord[];
   trainingProgrammes?: TrainingProgrammeRecord[];
+  // Administrator only — empty/absent for a training manager or student (see getBootstrap
+  // server-side and LmsBootstrapResponse's own comment in contracts.ts).
+  libraryBooks?: LibraryBookRecord[];
+  libraryCheckouts?: LibraryCheckoutRecord[];
+  // Added by the server's /api/bootstrap route handler — see plan-features.ts's own comment on
+  // `plan` above; this flag is independent of plan (it's a separate add-on toggle).
+  libraryManagementEnabled?: boolean;
 };
 
 export type QuizSubmissionAnswer = {
@@ -700,6 +710,26 @@ export class LmsBackendService {
 
   deleteTrainingProgramme(programmeId: string): Observable<void> {
     return this.http.delete<void>(`${this.config.baseUrl}/training-programmes/${programmeId}`);
+  }
+
+  createLibraryBook(input: LibraryBookInput): Observable<LibraryBookRecord> {
+    return this.http.post<LibraryBookRecord>(`${this.config.baseUrl}/library/books`, input);
+  }
+
+  updateLibraryBook(bookId: string, input: LibraryBookInput): Observable<LibraryBookRecord> {
+    return this.http.put<LibraryBookRecord>(`${this.config.baseUrl}/library/books/${bookId}`, input);
+  }
+
+  deleteLibraryBook(bookId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/books/${bookId}`);
+  }
+
+  checkoutLibraryBook(input: { bookId: string; studentId: string }): Observable<LibraryCheckoutRecord> {
+    return this.http.post<LibraryCheckoutRecord>(`${this.config.baseUrl}/library/checkouts`, input);
+  }
+
+  returnLibraryCheckout(checkoutId: string): Observable<LibraryCheckoutRecord> {
+    return this.http.put<LibraryCheckoutRecord>(`${this.config.baseUrl}/library/checkouts/${checkoutId}/return`, {});
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {

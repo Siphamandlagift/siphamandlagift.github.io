@@ -81,6 +81,9 @@ import {
   TrainingProviderRecord,
   TrainingProgrammeInput,
   TrainingProgrammeRecord,
+  LibraryBookInput,
+  LibraryBookRecord,
+  LibraryCheckoutRecord,
 } from './contracts.js';
 
 const configuredDataDirectory = process.env['LMS_DATA_DIRECTORY']?.trim();
@@ -117,6 +120,8 @@ export const firestoreCollectionNames = [
   'successorNominations',
   'trainingProviders',
   'trainingProgrammes',
+  'libraryBooks',
+  'libraryCheckouts',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -1369,6 +1374,8 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     successorNominations: data.successorNominations ?? defaults.successorNominations,
     trainingProviders: data.trainingProviders ?? defaults.trainingProviders,
     trainingProgrammes: data.trainingProgrammes ?? defaults.trainingProgrammes,
+    libraryBooks: data.libraryBooks ?? defaults.libraryBooks,
+    libraryCheckouts: data.libraryCheckouts ?? defaults.libraryCheckouts,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1603,6 +1610,10 @@ export class LmsRepository {
         // both roles see the same full list.
         trainingProviders: data.trainingProviders,
         trainingProgrammes: data.trainingProgrammes,
+        // Administrator only — there's no separate "librarian" role in v1, and this isn't meant
+        // for the general manager roster (see LmsBootstrapResponse's own comment on this field).
+        libraryBooks: isAdministrator ? data.libraryBooks : [],
+        libraryCheckouts: isAdministrator ? data.libraryCheckouts : [],
       };
     }
 
@@ -4401,6 +4412,132 @@ export class LmsRepository {
     return true;
   }
 
+  // Library Management: a flat, admin-owned book catalog (same shape/reasoning as Training
+  // Providers above) plus manual checkout/return records. The catalog and checkout list both ride
+  // along in GET /api/bootstrap — no dedicated list routes (see server.ts).
+  async createLibraryBook(input: LibraryBookInput) {
+    const title = input.title.trim();
+    const author = input.author.trim();
+    const totalCopies = Math.round(input.totalCopies);
+    if (!title || !author || !Number.isFinite(totalCopies) || totalCopies < 1) {
+      return null;
+    }
+
+    const data = await this.read();
+    const book: LibraryBookRecord = {
+      id: `library-book-${Date.now()}`,
+      title,
+      author,
+      totalCopies,
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryBooks.push(book);
+    await this.write(data);
+    return book;
+  }
+
+  // Refuses to shrink totalCopies below how many copies are currently checked out — that would
+  // make the derived "available copies" (totalCopies minus active checkouts) go negative.
+  async updateLibraryBook(bookId: string, input: LibraryBookInput): Promise<LibraryBookRecord | null | { status: 'copies-below-checked-out' }> {
+    const title = input.title.trim();
+    const author = input.author.trim();
+    const totalCopies = Math.round(input.totalCopies);
+    if (!title || !author || !Number.isFinite(totalCopies) || totalCopies < 1) {
+      return null;
+    }
+
+    const data = await this.read();
+    const bookIndex = data.libraryBooks.findIndex((book) => book.id === bookId);
+    if (bookIndex === -1) {
+      return null;
+    }
+
+    const activeCheckouts = data.libraryCheckouts.filter((checkout) => checkout.bookId === bookId && checkout.status === 'checked-out').length;
+    if (totalCopies < activeCheckouts) {
+      return { status: 'copies-below-checked-out' };
+    }
+
+    const updatedBook: LibraryBookRecord = {
+      ...data.libraryBooks[bookIndex],
+      title,
+      author,
+      totalCopies,
+    };
+
+    data.libraryBooks[bookIndex] = updatedBook;
+    await this.write(data);
+    return updatedBook;
+  }
+
+  async deleteLibraryBook(bookId: string): Promise<{ status: 'deleted' | 'not-found' | 'has-active-checkouts' }> {
+    const data = await this.read();
+    if (!data.libraryBooks.some((book) => book.id === bookId)) {
+      return { status: 'not-found' };
+    }
+
+    if (data.libraryCheckouts.some((checkout) => checkout.bookId === bookId && checkout.status === 'checked-out')) {
+      return { status: 'has-active-checkouts' };
+    }
+
+    data.libraryBooks = data.libraryBooks.filter((book) => book.id !== bookId);
+    await this.write(data);
+    return { status: 'deleted' };
+  }
+
+  // Error results use `errorCode`, not `status` — LibraryCheckoutRecord already has its own
+  // `status` field ('checked-out' | 'returned'), so a shared `status` key on the error branch
+  // would make `'status' in result` true for the success case too.
+  async checkoutLibraryBook(bookId: string, studentId: string): Promise<LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'student-not-found' | 'no-copies-available' }> {
+    const data = await this.read();
+    const book = data.libraryBooks.find((entry) => entry.id === bookId);
+    if (!book) {
+      return { errorCode: 'book-not-found' };
+    }
+    if (!data.students.some((student) => student.id === studentId)) {
+      return { errorCode: 'student-not-found' };
+    }
+
+    const activeCheckouts = data.libraryCheckouts.filter((checkout) => checkout.bookId === bookId && checkout.status === 'checked-out').length;
+    if (activeCheckouts >= book.totalCopies) {
+      return { errorCode: 'no-copies-available' };
+    }
+
+    const checkout: LibraryCheckoutRecord = {
+      id: `library-checkout-${Date.now()}`,
+      bookId,
+      studentId,
+      status: 'checked-out',
+      checkedOutAt: new Date().toISOString(),
+      returnedAt: null,
+    };
+
+    data.libraryCheckouts.push(checkout);
+    await this.write(data);
+    return checkout;
+  }
+
+  async returnLibraryCheckout(checkoutId: string): Promise<LibraryCheckoutRecord | { errorCode: 'not-found' | 'already-returned' }> {
+    const data = await this.read();
+    const checkoutIndex = data.libraryCheckouts.findIndex((entry) => entry.id === checkoutId);
+    if (checkoutIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    if (data.libraryCheckouts[checkoutIndex].status === 'returned') {
+      return { errorCode: 'already-returned' };
+    }
+
+    const updatedCheckout: LibraryCheckoutRecord = {
+      ...data.libraryCheckouts[checkoutIndex],
+      status: 'returned',
+      returnedAt: new Date().toISOString(),
+    };
+
+    data.libraryCheckouts[checkoutIndex] = updatedCheckout;
+    await this.write(data);
+    return updatedCheckout;
+  }
+
   protected formatDisplayDate(date: Date) {
     return new Intl.DateTimeFormat('en-ZA', {
       day: '2-digit',
@@ -4519,6 +4656,8 @@ class FirestoreLmsRepository extends LmsRepository {
       successorNominations,
       trainingProviders,
       trainingProgrammes,
+      libraryBooks,
+      libraryCheckouts,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -4537,6 +4676,8 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('successorNominations'),
       this.readCollection('trainingProviders'),
       this.readCollection('trainingProgrammes'),
+      this.readCollection('libraryBooks'),
+      this.readCollection('libraryCheckouts'),
     ]);
 
     const hasStoredCollections = [
@@ -4556,6 +4697,8 @@ class FirestoreLmsRepository extends LmsRepository {
       successorNominations,
       trainingProviders,
       trainingProgrammes,
+      libraryBooks,
+      libraryCheckouts,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -4587,6 +4730,8 @@ class FirestoreLmsRepository extends LmsRepository {
       successorNominations,
       trainingProviders,
       trainingProgrammes,
+      libraryBooks,
+      libraryCheckouts,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,

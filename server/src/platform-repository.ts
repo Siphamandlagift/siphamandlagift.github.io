@@ -6,6 +6,7 @@ import type {
   AddCompanyDocumentInput,
   BrandingSettingsRecord,
   CompanyDocumentRecord,
+  CompanyLibraryManagementSettings,
   CompanyRecord,
   CompanyUsageSummary,
   CreateCompanyInput,
@@ -92,7 +93,7 @@ export async function resolveCompanyIdForPasswordResetToken(token: string): Prom
   return companyIdFromSubcollectionDoc(snapshot.docs[0]!.ref);
 }
 
-export type CompanySubscriptionContext = { active: boolean; plan: SubscriptionPlan };
+export type CompanySubscriptionContext = { active: boolean; plan: SubscriptionPlan; libraryManagementEnabled: boolean };
 
 // Fail-closed subscription gate applied to every authenticated, company-scoped request (see
 // attachRequestContext in server.ts): a company must have status exactly 'active' AND be within
@@ -102,26 +103,29 @@ export type CompanySubscriptionContext = { active: boolean; plan: SubscriptionPl
 // companies/{companyId} document directly (bypassing FirestoreLmsRepository, which only knows
 // about the LmsDataStore-shaped fields, not the company identity/subscription fields that live
 // alongside them on the same document) — cheap at the "Super-Admin-managed, small number of
-// companies" scale this app runs at.
+// companies" scale this app runs at. Also returns libraryManagementEnabled from that same read —
+// an independent add-on flag, not part of `subscription` (see requireLibraryManagement).
 export async function getCompanySubscriptionContext(companyId: string): Promise<CompanySubscriptionContext> {
   if (!companyId) {
-    return { active: false, plan: 'enterprise' };
+    return { active: false, plan: 'enterprise', libraryManagementEnabled: false };
   }
 
   const firestore = getFirestoreClient();
   const snapshot = await firestore.collection('companies').doc(companyId).get();
   if (!snapshot.exists) {
-    return { active: false, plan: 'enterprise' };
+    return { active: false, plan: 'enterprise', libraryManagementEnabled: false };
   }
 
-  const subscription = (snapshot.data() as { subscription?: { status?: string; startDate?: string; endDate?: string; plan?: SubscriptionPlan } } | undefined)?.subscription;
+  const companyData = snapshot.data() as { subscription?: { status?: string; startDate?: string; endDate?: string; plan?: SubscriptionPlan }; libraryManagement?: { enabled?: boolean } } | undefined;
+  const subscription = companyData?.subscription;
+  const libraryManagementEnabled = companyData?.libraryManagement?.enabled === true;
   // Fails open on plan (defaults to the unrestricted tier) when the field is missing/malformed —
   // this is a display/access-shaping value, not the security boundary (that's `active` below,
   // which fails closed on anything other than exactly 'active' and currently within its window).
   const plan: SubscriptionPlan = subscription?.plan ?? 'enterprise';
 
   if (!subscription || subscription.status !== 'active' || !subscription.endDate || !subscription.startDate) {
-    return { active: false, plan };
+    return { active: false, plan, libraryManagementEnabled };
   }
 
   const now = Date.now();
@@ -139,7 +143,7 @@ export async function getCompanySubscriptionContext(companyId: string): Promise<
   const endOfEndDate = new Date(subscription.endDate);
   endOfEndDate.setUTCHours(23, 59, 59, 999);
   const active = now >= new Date(subscription.startDate).getTime() && now <= endOfEndDate.getTime();
-  return { active, plan };
+  return { active, plan, libraryManagementEnabled };
 }
 
 export async function getCompanyPlan(companyId: string): Promise<SubscriptionPlan> {
@@ -395,6 +399,7 @@ function companyDocToRecord(id: string, data: FirebaseFirestore.DocumentData): C
     ...(typeof data['slug'] === 'string' && data['slug'] ? { slug: data['slug'] } : {}),
     ...(data['cost'] ? { cost: data['cost'] } : {}),
     ...(Array.isArray(data['documents']) ? { documents: data['documents'] } : {}),
+    ...(data['libraryManagement'] ? { libraryManagement: data['libraryManagement'] } : {}),
   } as CompanyRecord;
 }
 
@@ -513,6 +518,23 @@ export async function updateCompanySubscription(companyId: string, patch: Update
   await firestore.collection(COMPANIES_COLLECTION_ID).doc(companyId).set({ subscription: nextSubscription }, { merge: true });
 
   return { ...existing, subscription: nextSubscription };
+}
+
+// Library Management is an independent add-on toggle, not a field on `subscription` above — see
+// CompanyLibraryManagementSettings' own comment on CompanyRecord. Same plain merge-set shape as
+// updateCompanySubscription; 'basic' is hardcoded since it's the only tier that exists so far.
+export async function updateLibraryManagementSetting(companyId: string, enabled: boolean): Promise<CompanyRecord | null> {
+  const existing = await getCompanyRecord(companyId);
+  if (!existing) {
+    return null;
+  }
+
+  const libraryManagement: CompanyLibraryManagementSettings = { enabled, tier: 'basic' };
+
+  const firestore = getFirestoreClient();
+  await firestore.collection(COMPANIES_COLLECTION_ID).doc(companyId).set({ libraryManagement }, { merge: true });
+
+  return { ...existing, libraryManagement };
 }
 
 export async function updateCompanyCost(companyId: string, input: UpdateCompanyCostInput): Promise<CompanyRecord | null> {
