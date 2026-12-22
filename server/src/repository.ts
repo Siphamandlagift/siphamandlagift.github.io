@@ -81,8 +81,8 @@ import {
   TrainingProviderRecord,
   TrainingProgrammeInput,
   TrainingProgrammeRecord,
-  LibraryBookInput,
-  LibraryBookRecord,
+  LibraryResourceInput,
+  LibraryResourceRecord,
   LibraryCheckoutRecord,
 } from './contracts.js';
 
@@ -120,7 +120,7 @@ export const firestoreCollectionNames = [
   'successorNominations',
   'trainingProviders',
   'trainingProgrammes',
-  'libraryBooks',
+  'libraryResources',
   'libraryCheckouts',
 ] as const satisfies readonly FirestoreCollectionName[];
 
@@ -492,6 +492,29 @@ export function buildAdministratorDirectory(data: LmsDataStore): AdministratorDi
   }
 
   return entries.sort((left, right) => left.name.localeCompare(right.name) || left.email.localeCompare(right.email));
+}
+
+// resourceId -> copies still available right now, for every 'book'-type library resource —
+// see getBootstrap's own comment and LmsBootstrapResponse.libraryAvailableCopies for why this is
+// computed here rather than exposing the raw (student-naming) LibraryCheckoutRecord list to
+// every role. Electronic resources/research material have no entry here; the client treats any
+// id missing from this map as always available (see admin-profile/student-profile's own
+// libraryAvailableCopies helpers).
+function computeLibraryAvailableCopies(data: LmsDataStore): Record<string, number> {
+  const activeCounts = new Map<string, number>();
+  for (const checkout of data.libraryCheckouts) {
+    if (checkout.status === 'checked-out') {
+      activeCounts.set(checkout.bookId, (activeCounts.get(checkout.bookId) ?? 0) + 1);
+    }
+  }
+
+  const result: Record<string, number> = {};
+  for (const resource of data.libraryResources) {
+    if (resource.type === 'book') {
+      result[resource.id] = (resource.totalCopies ?? 0) - (activeCounts.get(resource.id) ?? 0);
+    }
+  }
+  return result;
 }
 
 function mergeResolvedRole(results: ResolvedRoleEntry[], candidate: ResolvedRoleEntry) {
@@ -1374,7 +1397,7 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     successorNominations: data.successorNominations ?? defaults.successorNominations,
     trainingProviders: data.trainingProviders ?? defaults.trainingProviders,
     trainingProgrammes: data.trainingProgrammes ?? defaults.trainingProgrammes,
-    libraryBooks: data.libraryBooks ?? defaults.libraryBooks,
+    libraryResources: data.libraryResources ?? defaults.libraryResources,
     libraryCheckouts: data.libraryCheckouts ?? defaults.libraryCheckouts,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
@@ -1554,6 +1577,9 @@ export class LmsRepository {
     );
     const students = data.students.map(({ courses, notifications, messages, notifiedOfferingIds, idpYears, kpiYears, ...student }) => student);
     const administrators = buildAdministratorDirectory(data);
+    // Shared by every role (see libraryAvailableCopies' own comment on LmsBootstrapResponse) —
+    // computed once here rather than separately in each branch below.
+    const libraryAvailableCopies = computeLibraryAvailableCopies(data);
 
     const isPrivileged = caller?.role === 'administrator' || caller?.role === 'training-manager';
     if (isPrivileged) {
@@ -1610,9 +1636,13 @@ export class LmsRepository {
         // both roles see the same full list.
         trainingProviders: data.trainingProviders,
         trainingProgrammes: data.trainingProgrammes,
-        // Administrator only — there's no separate "librarian" role in v1, and this isn't meant
-        // for the general manager roster (see LmsBootstrapResponse's own comment on this field).
-        libraryBooks: isAdministrator ? data.libraryBooks : [],
+        // Readable by both roles, like trainingProviders/trainingProgrammes above — backs the
+        // search & discovery screen, not just the admin's own catalog management UI.
+        libraryResources: data.libraryResources,
+        libraryAvailableCopies,
+        // Administrator only — the raw checkout record names the borrowing student, which is an
+        // admin management concern, not something to hand to a training manager (there's no
+        // separate "librarian" role in v1).
         libraryCheckouts: isAdministrator ? data.libraryCheckouts : [],
       };
     }
@@ -1675,6 +1705,12 @@ export class LmsRepository {
       // Admin/manager-only directory — a student session has no reason to see it.
       trainingProviders: [],
       trainingProgrammes: [],
+      // The whole point of this feature: a student's search & discovery screen needs the real
+      // catalog and real availability — see libraryResources/libraryAvailableCopies' own comments
+      // on LmsBootstrapResponse. libraryCheckouts itself (the raw, student-naming record) stays
+      // admin-only and is simply never part of this branch's return shape.
+      libraryResources: data.libraryResources,
+      libraryAvailableCopies,
     };
   }
 
@@ -4412,75 +4448,105 @@ export class LmsRepository {
     return true;
   }
 
-  // Library Management: a flat, admin-owned book catalog (same shape/reasoning as Training
-  // Providers above) plus manual checkout/return records. The catalog and checkout list both ride
-  // along in GET /api/bootstrap — no dedicated list routes (see server.ts).
-  async createLibraryBook(input: LibraryBookInput) {
+  // Library Management: a flat, admin-owned catalog spanning three resource types (same shape/
+  // reasoning as Training Providers above) plus manual checkout/return records for 'book'-type
+  // entries. The catalog and checkout list both ride along in GET /api/bootstrap — no dedicated
+  // list routes (see server.ts). normalizeLibraryResourceFields below is the one place that
+  // decides which of totalCopies/link actually applies, by type — every write path (create,
+  // update) routes through it so the two can never both end up populated or both null.
+  private normalizeLibraryResourceFields(input: LibraryResourceInput): { totalCopies: number | null; link: string | null } | null {
+    if (input.type === 'book') {
+      const totalCopies = Math.round(input.totalCopies ?? NaN);
+      if (!Number.isFinite(totalCopies) || totalCopies < 1) {
+        return null;
+      }
+      return { totalCopies, link: null };
+    }
+
+    const link = (input.link ?? '').trim();
+    if (!link) {
+      return null;
+    }
+    return { totalCopies: null, link };
+  }
+
+  async createLibraryResource(input: LibraryResourceInput) {
     const title = input.title.trim();
     const author = input.author.trim();
-    const totalCopies = Math.round(input.totalCopies);
-    if (!title || !author || !Number.isFinite(totalCopies) || totalCopies < 1) {
+    const language = input.language.trim();
+    const typeFields = this.normalizeLibraryResourceFields(input);
+    if (!title || !author || !language || !typeFields) {
       return null;
     }
 
     const data = await this.read();
-    const book: LibraryBookRecord = {
-      id: `library-book-${Date.now()}`,
+    const resource: LibraryResourceRecord = {
+      id: `library-resource-${Date.now()}`,
+      type: input.type,
       title,
       author,
-      totalCopies,
+      language,
+      ...typeFields,
       createdOn: this.formatDisplayDate(new Date()),
     };
 
-    data.libraryBooks.push(book);
+    data.libraryResources.push(resource);
     await this.write(data);
-    return book;
+    return resource;
   }
 
-  // Refuses to shrink totalCopies below how many copies are currently checked out — that would
-  // make the derived "available copies" (totalCopies minus active checkouts) go negative.
-  async updateLibraryBook(bookId: string, input: LibraryBookInput): Promise<LibraryBookRecord | null | { status: 'copies-below-checked-out' }> {
+  // Refuses to shrink a book's totalCopies below how many copies are currently checked out —
+  // that would make the derived "available copies" (totalCopies minus active checkouts) go
+  // negative. Changing a resource's type on an existing record is allowed (e.g. correcting a
+  // miscategorized entry) provided it has no active checkouts — see the same guard below.
+  async updateLibraryResource(resourceId: string, input: LibraryResourceInput): Promise<LibraryResourceRecord | null | { status: 'copies-below-checked-out' }> {
     const title = input.title.trim();
     const author = input.author.trim();
-    const totalCopies = Math.round(input.totalCopies);
-    if (!title || !author || !Number.isFinite(totalCopies) || totalCopies < 1) {
+    const language = input.language.trim();
+    const typeFields = this.normalizeLibraryResourceFields(input);
+    if (!title || !author || !language || !typeFields) {
       return null;
     }
 
     const data = await this.read();
-    const bookIndex = data.libraryBooks.findIndex((book) => book.id === bookId);
-    if (bookIndex === -1) {
+    const resourceIndex = data.libraryResources.findIndex((resource) => resource.id === resourceId);
+    if (resourceIndex === -1) {
       return null;
     }
 
-    const activeCheckouts = data.libraryCheckouts.filter((checkout) => checkout.bookId === bookId && checkout.status === 'checked-out').length;
-    if (totalCopies < activeCheckouts) {
+    const activeCheckouts = data.libraryCheckouts.filter((checkout) => checkout.bookId === resourceId && checkout.status === 'checked-out').length;
+    if (typeFields.totalCopies !== null && typeFields.totalCopies < activeCheckouts) {
+      return { status: 'copies-below-checked-out' };
+    }
+    if (input.type !== 'book' && activeCheckouts > 0) {
       return { status: 'copies-below-checked-out' };
     }
 
-    const updatedBook: LibraryBookRecord = {
-      ...data.libraryBooks[bookIndex],
+    const updatedResource: LibraryResourceRecord = {
+      ...data.libraryResources[resourceIndex],
+      type: input.type,
       title,
       author,
-      totalCopies,
+      language,
+      ...typeFields,
     };
 
-    data.libraryBooks[bookIndex] = updatedBook;
+    data.libraryResources[resourceIndex] = updatedResource;
     await this.write(data);
-    return updatedBook;
+    return updatedResource;
   }
 
-  async deleteLibraryBook(bookId: string): Promise<{ status: 'deleted' | 'not-found' | 'has-active-checkouts' }> {
+  async deleteLibraryResource(resourceId: string): Promise<{ status: 'deleted' | 'not-found' | 'has-active-checkouts' }> {
     const data = await this.read();
-    if (!data.libraryBooks.some((book) => book.id === bookId)) {
+    if (!data.libraryResources.some((resource) => resource.id === resourceId)) {
       return { status: 'not-found' };
     }
 
-    if (data.libraryCheckouts.some((checkout) => checkout.bookId === bookId && checkout.status === 'checked-out')) {
+    if (data.libraryCheckouts.some((checkout) => checkout.bookId === resourceId && checkout.status === 'checked-out')) {
       return { status: 'has-active-checkouts' };
     }
 
-    data.libraryBooks = data.libraryBooks.filter((book) => book.id !== bookId);
+    data.libraryResources = data.libraryResources.filter((resource) => resource.id !== resourceId);
     await this.write(data);
     return { status: 'deleted' };
   }
@@ -4488,18 +4554,24 @@ export class LmsRepository {
   // Error results use `errorCode`, not `status` — LibraryCheckoutRecord already has its own
   // `status` field ('checked-out' | 'returned'), so a shared `status` key on the error branch
   // would make `'status' in result` true for the success case too.
-  async checkoutLibraryBook(bookId: string, studentId: string): Promise<LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'student-not-found' | 'no-copies-available' }> {
+  async checkoutLibraryBook(bookId: string, studentId: string): Promise<LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' }> {
     const data = await this.read();
-    const book = data.libraryBooks.find((entry) => entry.id === bookId);
+    const book = data.libraryResources.find((entry) => entry.id === bookId);
     if (!book) {
       return { errorCode: 'book-not-found' };
+    }
+    // Electronic resources/research material have no physical copies to check out — the admin UI
+    // never offers this action for them, but the route handler trusts a bare id, so this is the
+    // one place that actually enforces it.
+    if (book.type !== 'book') {
+      return { errorCode: 'not-a-book' };
     }
     if (!data.students.some((student) => student.id === studentId)) {
       return { errorCode: 'student-not-found' };
     }
 
     const activeCheckouts = data.libraryCheckouts.filter((checkout) => checkout.bookId === bookId && checkout.status === 'checked-out').length;
-    if (activeCheckouts >= book.totalCopies) {
+    if (activeCheckouts >= (book.totalCopies ?? 0)) {
       return { errorCode: 'no-copies-available' };
     }
 
@@ -4656,7 +4728,7 @@ class FirestoreLmsRepository extends LmsRepository {
       successorNominations,
       trainingProviders,
       trainingProgrammes,
-      libraryBooks,
+      libraryResources,
       libraryCheckouts,
     ] = await Promise.all([
       this.storeDocument.get(),
@@ -4676,7 +4748,7 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('successorNominations'),
       this.readCollection('trainingProviders'),
       this.readCollection('trainingProgrammes'),
-      this.readCollection('libraryBooks'),
+      this.readCollection('libraryResources'),
       this.readCollection('libraryCheckouts'),
     ]);
 
@@ -4697,7 +4769,7 @@ class FirestoreLmsRepository extends LmsRepository {
       successorNominations,
       trainingProviders,
       trainingProgrammes,
-      libraryBooks,
+      libraryResources,
       libraryCheckouts,
     ].some((records) => records.length > 0);
 
@@ -4730,7 +4802,7 @@ class FirestoreLmsRepository extends LmsRepository {
       successorNominations,
       trainingProviders,
       trainingProgrammes,
-      libraryBooks,
+      libraryResources,
       libraryCheckouts,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,

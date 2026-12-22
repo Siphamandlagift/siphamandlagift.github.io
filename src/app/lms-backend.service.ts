@@ -37,8 +37,8 @@ import type {
   TrainingProviderRecord,
   TrainingProgrammeInput,
   TrainingProgrammeRecord,
-  LibraryBookInput,
-  LibraryBookRecord,
+  LibraryResourceInput,
+  LibraryResourceRecord,
   LibraryCheckoutRecord,
 } from './training-manager-data.service';
 import type {
@@ -101,9 +101,14 @@ export type LmsBootstrapResponse = {
   successorNominations?: SuccessorNominationRecord[];
   trainingProviders?: TrainingProviderRecord[];
   trainingProgrammes?: TrainingProgrammeRecord[];
+  // Readable by every role — backs the search & discovery screen (see getBootstrap server-side).
+  libraryResources?: LibraryResourceRecord[];
+  // resourceId -> copies still available right now, for every 'book'-type resource. Also
+  // readable by every role, unlike libraryCheckouts below (see its own comment).
+  libraryAvailableCopies?: Record<string, number>;
   // Administrator only — empty/absent for a training manager or student (see getBootstrap
-  // server-side and LmsBootstrapResponse's own comment in contracts.ts).
-  libraryBooks?: LibraryBookRecord[];
+  // server-side and LmsBootstrapResponse's own comment in contracts.ts): the raw checkout record
+  // names the borrowing student.
   libraryCheckouts?: LibraryCheckoutRecord[];
   // Added by the server's /api/bootstrap route handler — see plan-features.ts's own comment on
   // `plan` above; this flag is independent of plan (it's a separate add-on toggle).
@@ -712,16 +717,16 @@ export class LmsBackendService {
     return this.http.delete<void>(`${this.config.baseUrl}/training-programmes/${programmeId}`);
   }
 
-  createLibraryBook(input: LibraryBookInput): Observable<LibraryBookRecord> {
-    return this.http.post<LibraryBookRecord>(`${this.config.baseUrl}/library/books`, input);
+  createLibraryResource(input: LibraryResourceInput): Observable<LibraryResourceRecord> {
+    return this.http.post<LibraryResourceRecord>(`${this.config.baseUrl}/library/resources`, input);
   }
 
-  updateLibraryBook(bookId: string, input: LibraryBookInput): Observable<LibraryBookRecord> {
-    return this.http.put<LibraryBookRecord>(`${this.config.baseUrl}/library/books/${bookId}`, input);
+  updateLibraryResource(resourceId: string, input: LibraryResourceInput): Observable<LibraryResourceRecord> {
+    return this.http.put<LibraryResourceRecord>(`${this.config.baseUrl}/library/resources/${resourceId}`, input);
   }
 
-  deleteLibraryBook(bookId: string): Observable<void> {
-    return this.http.delete<void>(`${this.config.baseUrl}/library/books/${bookId}`);
+  deleteLibraryResource(resourceId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/resources/${resourceId}`);
   }
 
   checkoutLibraryBook(input: { bookId: string; studentId: string }): Observable<LibraryCheckoutRecord> {

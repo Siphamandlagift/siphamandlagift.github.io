@@ -16,7 +16,7 @@ import {
   StudentMentorshipProgressEntry,
   StudentMentorshipProgressReport,
 } from './student-data.service';
-import { ExternalTrainingRequestRecord, ExternalTrainingRequestStatus, StudentIdpEntry, StudentKpiEntry, StudentKpiScore, TrainingManagerDataService } from './training-manager-data.service';
+import { ExternalTrainingRequestRecord, ExternalTrainingRequestStatus, LibraryResourceRecord, LibraryResourceType, StudentIdpEntry, StudentKpiEntry, StudentKpiScore, TrainingManagerDataService } from './training-manager-data.service';
 import { LmsBackendService, type LoginRole } from './lms-backend.service';
 import { LmsBrandingService, LmsBrandThemeOption } from './lms-branding.service';
 import { clearLmsAuthSession, combineDisplayName, companyLoginRoute, companyScopedRoute, createLmsSessionRecord, readLmsCompanyUrlSlug, readLmsSessionRecord, writeLmsCompanyUrlSlug } from './session-auth';
@@ -348,6 +348,17 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
                 </svg>
               </span>
               <span class="side-panel-label">Messages</span>
+            </button>
+          }
+          @if (libraryAllowed()) {
+            <button [class.active]="selectedPanel() === 'library'" (click)="selectPanel('library')">
+              <span class="side-panel-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M4 5.5c2.2-1 4.6-1 6.8 0v13c-2.2-1-4.6-1-6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                  <path d="M20 5.5c-2.2-1-4.6-1-6.8 0v13c2.2-1 4.6-1 6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                </svg>
+              </span>
+              <span class="side-panel-label">Library</span>
             </button>
           }
           <button [class.active]="selectedPanel() === 'profile'" (click)="selectPanel('profile')">
@@ -1571,6 +1582,55 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
                 <p class="utility-card-copy">Once your manager fills out your Individual Development Plan, it will appear here as a summary.</p>
               </article>
             </ng-template>
+          </section>
+
+          <section *ngIf="selectedPanel() === 'library'" class="library-discovery-section">
+            <div class="section-heading-block">
+              <p class="eyebrow">Library</p>
+            </div>
+
+            <div class="library-discovery-filters">
+              <input
+                type="search"
+                class="library-discovery-search"
+                placeholder="Search by title or author…"
+                [value]="libraryDiscoverySearchQuery()"
+                (input)="onLibraryDiscoverySearchInput($event)" />
+              <select class="library-discovery-filter" [value]="libraryDiscoveryTypeFilter()" (change)="onLibraryDiscoveryTypeFilterChange($event)">
+                <option value="all">All types</option>
+                <option value="book">Books</option>
+                <option value="electronic-resource">Electronic Resources</option>
+                <option value="research-material">Research Material</option>
+              </select>
+              <select class="library-discovery-filter" [value]="libraryDiscoveryLanguageFilter()" (change)="onLibraryDiscoveryLanguageFilterChange($event)">
+                <option value="all">All languages</option>
+                <option *ngFor="let language of libraryDiscoveryLanguageOptions()" [value]="language">{{ language }}</option>
+              </select>
+            </div>
+
+            <div class="library-discovery-results">
+              <article class="utility-card library-discovery-card" *ngFor="let resource of filteredLibraryResources()">
+                <div class="library-discovery-card-header">
+                  <span class="utility-card-title">{{ resource.title }}</span>
+                  <span class="library-discovery-type-pill">{{ libraryResourceTypeLabel(resource.type) }}</span>
+                </div>
+                <p class="utility-card-copy">{{ resource.author }} &middot; {{ resource.language }}</p>
+                <div class="library-discovery-card-footer">
+                  <ng-container *ngIf="resource.type === 'book'; else libraryDiscoveryLinkAction">
+                    <span class="library-discovery-availability" [class.library-discovery-availability-none]="libraryResourceAvailableCopies(resource) <= 0">
+                      {{ libraryResourceAvailableCopies(resource) > 0 ? (libraryResourceAvailableCopies(resource) + ' of ' + resource.totalCopies + ' copies available') : 'All copies checked out' }}
+                    </span>
+                  </ng-container>
+                  <ng-template #libraryDiscoveryLinkAction>
+                    <a [href]="resource.link" target="_blank" rel="noopener noreferrer" class="library-discovery-open-link">Open resource</a>
+                  </ng-template>
+                </div>
+              </article>
+              <article class="utility-card" *ngIf="!filteredLibraryResources().length">
+                <div class="utility-card-title">No resources found</div>
+                <p class="utility-card-copy">Try a different search term, or clear the type/language filters.</p>
+              </article>
+            </div>
           </section>
 
           <student-profile-settings *ngIf="selectedPanel() === 'profile'"></student-profile-settings>
@@ -3462,6 +3522,81 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
       display: block;
     }
 
+    .library-discovery-section {
+      display: grid;
+      gap: 1rem;
+    }
+
+    .library-discovery-filters {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr;
+      gap: 0.6rem;
+    }
+
+    .library-discovery-search,
+    .library-discovery-filter {
+      padding: 0.6rem 0.75rem;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font: inherit;
+      color: #0f172a;
+    }
+
+    .library-discovery-results {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .library-discovery-card-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .library-discovery-type-pill {
+      flex-shrink: 0;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      background: #e0f2fe;
+      color: #0369a1;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .library-discovery-card-footer {
+      margin-top: 0.2rem;
+    }
+
+    .library-discovery-availability {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #166534;
+    }
+
+    .library-discovery-availability-none {
+      color: #b91c1c;
+    }
+
+    .library-discovery-open-link {
+      display: inline-block;
+      padding: 0.4rem 0.8rem;
+      border-radius: 8px;
+      background: #0f172a;
+      color: #fff;
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    @media (max-width: 720px) {
+      .library-discovery-filters {
+        grid-template-columns: 1fr;
+      }
+    }
+
     .mentorship-stack {
       display: grid;
       gap: calc(0.9rem * var(--ui-scale));
@@ -5280,6 +5415,71 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   readonly idpAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'student-idp'));
   readonly messagesAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'student-messages'));
   readonly externalTrainingAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'student-external-training'));
+  // Independent add-on toggle, not a plan feature — see libraryManagementEnabled's own comment
+  // on LmsBootstrapResponse.
+  readonly libraryAllowed = computed(() => this.managerData.libraryManagementEnabled());
+
+  // Library search & discovery — one search across every resource type, with type/language
+  // filters. Read-only for a student (see the Library Management System design decision):
+  // checking a book in/out stays an admin-only action, done on their behalf.
+  readonly libraryDiscoverySearchQuery = signal('');
+  readonly libraryDiscoveryTypeFilter = signal<'all' | LibraryResourceType>('all');
+  readonly libraryDiscoveryLanguageFilter = signal('all');
+
+  readonly libraryDiscoveryLanguageOptions = computed(() => {
+    const languages = new Set(
+      this.managerData.libraryResources()
+        .map((resource) => resource.language.trim())
+        .filter((language) => language.length > 0),
+    );
+    return Array.from(languages).sort((left, right) => left.localeCompare(right));
+  });
+
+  readonly filteredLibraryResources = computed(() => {
+    const query = this.libraryDiscoverySearchQuery().trim().toLowerCase();
+    const typeFilter = this.libraryDiscoveryTypeFilter();
+    const languageFilter = this.libraryDiscoveryLanguageFilter();
+
+    return this.managerData.libraryResources().filter((resource) => {
+      if (typeFilter !== 'all' && resource.type !== typeFilter) {
+        return false;
+      }
+      if (languageFilter !== 'all' && resource.language !== languageFilter) {
+        return false;
+      }
+      if (query && !resource.title.toLowerCase().includes(query) && !resource.author.toLowerCase().includes(query)) {
+        return false;
+      }
+      return true;
+    });
+  });
+
+  onLibraryDiscoverySearchInput(event: Event) {
+    this.libraryDiscoverySearchQuery.set((event.target as HTMLInputElement).value);
+  }
+
+  onLibraryDiscoveryTypeFilterChange(event: Event) {
+    this.libraryDiscoveryTypeFilter.set((event.target as HTMLSelectElement).value as 'all' | LibraryResourceType);
+  }
+
+  onLibraryDiscoveryLanguageFilterChange(event: Event) {
+    this.libraryDiscoveryLanguageFilter.set((event.target as HTMLSelectElement).value);
+  }
+
+  libraryResourceTypeLabel(type: LibraryResourceType): string {
+    switch (type) {
+      case 'book': return 'Book';
+      case 'electronic-resource': return 'Electronic Resource';
+      case 'research-material': return 'Research Material';
+    }
+  }
+
+  // Only meaningful for a 'book' — the template only calls this inside the *ngIf="resource.type
+  // === 'book'" branch (see libraryAvailableCopies' own comment on LmsBootstrapResponse: no entry
+  // exists here for electronic resources/research material, which are always accessible).
+  libraryResourceAvailableCopies(resource: LibraryResourceRecord): number {
+    return this.managerData.libraryAvailableCopies()[resource.id] ?? 0;
+  }
   readonly studentTheme = computed<LmsBrandThemeOption>(
     () => this.branding.themeOptions.find((theme) => theme.id === this.studentData.settings().themePreference) ?? this.branding.currentTheme(),
   );
@@ -5482,7 +5682,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     approvingManagerId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
   });
 
-  private readonly _selectedPanel = signal<'dashboard' | 'courses' | 'mentorship' | 'calendar' | 'badges' | 'performance' | 'messages' | 'external-training' | 'idp' | 'profile'>('dashboard');
+  private readonly _selectedPanel = signal<'dashboard' | 'courses' | 'mentorship' | 'calendar' | 'badges' | 'performance' | 'messages' | 'external-training' | 'idp' | 'library' | 'profile'>('dashboard');
   readonly selectedPanel = computed(() => this._selectedPanel());
   readonly sidePanelCollapsed = signal(false);
   readonly sidebarScrolling = signal(false);
@@ -5658,7 +5858,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     this.selectPanel(panel as Parameters<typeof this.selectPanel>[0]);
   }
 
-  selectPanel(panel: 'dashboard' | 'courses' | 'mentorship' | 'calendar' | 'badges' | 'performance' | 'messages' | 'external-training' | 'idp' | 'profile') {
+  selectPanel(panel: 'dashboard' | 'courses' | 'mentorship' | 'calendar' | 'badges' | 'performance' | 'messages' | 'external-training' | 'idp' | 'library' | 'profile') {
     const gate: Partial<Record<typeof panel, () => boolean>> = {
       mentorship: this.mentorshipAllowed,
       badges: this.badgesAllowed,
@@ -5666,6 +5866,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       idp: this.idpAllowed,
       messages: this.messagesAllowed,
       'external-training': this.externalTrainingAllowed,
+      library: this.libraryAllowed,
     };
     if (gate[panel] && !gate[panel]!()) {
       return;

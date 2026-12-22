@@ -532,18 +532,30 @@ export type TrainingProgrammeRecord = {
 export type TrainingProgrammeInput = Omit<TrainingProgrammeRecord, 'id' | 'createdOn'>;
 
 // Library Management: a separate add-on module (see libraryManagementEnabled below), not one of
-// plan-features.ts's gates. A flat, admin-owned book catalog — same shape/reasoning as
-// TrainingProviderRecord above. "Available copies" is derived client-side (totalCopies minus this
-// book's still-checked-out LibraryCheckoutRecords), never stored, so it can't drift out of sync.
-export type LibraryBookRecord = {
+// plan-features.ts's gates. A flat, admin-owned catalog spanning three resource types — same
+// shape/reasoning as TrainingProviderRecord above, widened from the original books-only catalog
+// to back the student-facing search & discovery screen.
+export type LibraryResourceType = 'book' | 'electronic-resource' | 'research-material';
+
+// totalCopies/link are mutually exclusive by type (never both populated) but kept as plain
+// nullable fields rather than a discriminated union, same flat-shape convention as
+// TrainingProgrammeRecord.credits above. A 'book' uses totalCopies and checks in/out via
+// LibraryCheckoutRecord below; an 'electronic-resource' or 'research-material' uses link instead
+// — always open to everyone, nothing to check out. "Available copies" for a book is never stored
+// here; it rides along separately as libraryAvailableCopies (see LmsBootstrapResponse), derived
+// server-side from totalCopies minus active checkouts so it can't drift out of sync.
+export type LibraryResourceRecord = {
   id: string;
+  type: LibraryResourceType;
   title: string;
   author: string;
-  totalCopies: number;
+  language: string;
+  totalCopies: number | null;
+  link: string | null;
   createdOn: string;
 };
 
-export type LibraryBookInput = Omit<LibraryBookRecord, 'id' | 'createdOn'>;
+export type LibraryResourceInput = Omit<LibraryResourceRecord, 'id' | 'createdOn'>;
 
 export type LibraryCheckoutStatus = 'checked-out' | 'returned';
 
@@ -744,8 +756,13 @@ export class TrainingManagerDataService {
   // Flat, ownerless directory — both admin and manager get the same full list unfiltered.
   private readonly trainingProvidersSignal = signal<TrainingProviderRecord[]>([]);
   private readonly trainingProgrammesSignal = signal<TrainingProgrammeRecord[]>([]);
-  // Administrator only — empty for a training manager (see getBootstrap server-side).
-  private readonly libraryBooksSignal = signal<LibraryBookRecord[]>([]);
+  // Readable by every role (admin, manager, student) — backs the search & discovery screen.
+  private readonly libraryResourcesSignal = signal<LibraryResourceRecord[]>([]);
+  // resourceId -> copies still available right now, for every 'book'-type resource — see
+  // LmsBootstrapResponse.libraryAvailableCopies' own comment. Also readable by every role.
+  private readonly libraryAvailableCopiesSignal = signal<Record<string, number>>({});
+  // Administrator only — empty for a training manager or student (see getBootstrap server-side);
+  // the raw checkout record names the borrowing student.
   private readonly libraryCheckoutsSignal = signal<LibraryCheckoutRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
@@ -980,7 +997,8 @@ export class TrainingManagerDataService {
   readonly successorNominations = this.successorNominationsSignal.asReadonly();
   readonly trainingProviders = this.trainingProvidersSignal.asReadonly();
   readonly trainingProgrammes = this.trainingProgrammesSignal.asReadonly();
-  readonly libraryBooks = this.libraryBooksSignal.asReadonly();
+  readonly libraryResources = this.libraryResourcesSignal.asReadonly();
+  readonly libraryAvailableCopies = this.libraryAvailableCopiesSignal.asReadonly();
   readonly libraryCheckouts = this.libraryCheckoutsSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
@@ -1468,7 +1486,8 @@ export class TrainingManagerDataService {
         this.successorNominationsSignal.set(bootstrap.successorNominations ?? []);
         this.trainingProvidersSignal.set(bootstrap.trainingProviders ?? []);
         this.trainingProgrammesSignal.set(bootstrap.trainingProgrammes ?? []);
-        this.libraryBooksSignal.set(bootstrap.libraryBooks ?? []);
+        this.libraryResourcesSignal.set(bootstrap.libraryResources ?? []);
+        this.libraryAvailableCopiesSignal.set(bootstrap.libraryAvailableCopies ?? {});
         this.libraryCheckoutsSignal.set(bootstrap.libraryCheckouts ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
@@ -3691,7 +3710,8 @@ export class TrainingManagerDataService {
           this.successorNominationsSignal.set(bootstrap.successorNominations ?? []);
           this.trainingProvidersSignal.set(bootstrap.trainingProviders ?? []);
           this.trainingProgrammesSignal.set(bootstrap.trainingProgrammes ?? []);
-          this.libraryBooksSignal.set(bootstrap.libraryBooks ?? []);
+          this.libraryResourcesSignal.set(bootstrap.libraryResources ?? []);
+          this.libraryAvailableCopiesSignal.set(bootstrap.libraryAvailableCopies ?? {});
           this.libraryCheckoutsSignal.set(bootstrap.libraryCheckouts ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
@@ -3988,21 +4008,21 @@ export class TrainingManagerDataService {
     );
   }
 
-  createLibraryBook(input: LibraryBookInput): Observable<LibraryBookRecord> {
-    return this.backend.createLibraryBook(input).pipe(
-      tap((book) => this.libraryBooksSignal.update((books) => [...books, book])),
+  createLibraryResource(input: LibraryResourceInput): Observable<LibraryResourceRecord> {
+    return this.backend.createLibraryResource(input).pipe(
+      tap((resource) => this.libraryResourcesSignal.update((resources) => [...resources, resource])),
     );
   }
 
-  updateLibraryBook(bookId: string, input: LibraryBookInput): Observable<LibraryBookRecord> {
-    return this.backend.updateLibraryBook(bookId, input).pipe(
-      tap((book) => this.libraryBooksSignal.update((books) => books.map((entry) => (entry.id === book.id ? book : entry)))),
+  updateLibraryResource(resourceId: string, input: LibraryResourceInput): Observable<LibraryResourceRecord> {
+    return this.backend.updateLibraryResource(resourceId, input).pipe(
+      tap((resource) => this.libraryResourcesSignal.update((resources) => resources.map((entry) => (entry.id === resource.id ? resource : entry)))),
     );
   }
 
-  deleteLibraryBook(bookId: string): Observable<void> {
-    return this.backend.deleteLibraryBook(bookId).pipe(
-      tap(() => this.libraryBooksSignal.update((books) => books.filter((entry) => entry.id !== bookId))),
+  deleteLibraryResource(resourceId: string): Observable<void> {
+    return this.backend.deleteLibraryResource(resourceId).pipe(
+      tap(() => this.libraryResourcesSignal.update((resources) => resources.filter((entry) => entry.id !== resourceId))),
     );
   }
 

@@ -1194,11 +1194,22 @@ const trainingProgrammeInputSchema = z.object({
 
 // Library Management: a flat, admin-owned book catalog — same reasoning as
 // trainingProviderInputSchema above, reused for both create and update.
-const libraryBookInputSchema = z.object({
+// totalCopies/link are both nullable/optional here (collapsed to an explicit null for whichever
+// one doesn't apply, right below) rather than made conditionally required at the schema level —
+// the real by-type validation happens in LmsRepository.normalizeLibraryResourceFields, which
+// trims/re-checks either way.
+const libraryResourceInputSchema = z.object({
+  type: z.enum(['book', 'electronic-resource', 'research-material']),
   title: z.string().min(1),
   author: z.string().min(1),
-  totalCopies: z.number().int().min(1),
-});
+  language: z.string().min(1),
+  totalCopies: z.number().int().min(1).nullable().optional(),
+  link: z.string().min(1).nullable().optional(),
+}).transform((input) => ({
+  ...input,
+  totalCopies: input.totalCopies ?? null,
+  link: input.link ?? null,
+}));
 
 const libraryCheckoutInputSchema = z.object({
   bookId: z.string().min(1),
@@ -4215,41 +4226,42 @@ app.delete('/api/training-programmes/:programmeId', requireAdministrator, async 
 });
 
 // Library Management: an independent per-company add-on (see requireLibraryManagement), not
-// gated by subscription plan like the requirePlanFeature routes elsewhere in this file. Admin
-// only for v1 — there's no separate "librarian" role, and the catalog/checkout data isn't shared
-// with the general manager/student roster (see getBootstrap's isAdministrator-only library
-// fields). The catalog and checkout list both ride along in GET /api/bootstrap, same convention
-// as Training Providers above — no dedicated list routes here.
-app.post('/api/library/books', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+// gated by subscription plan like the requirePlanFeature routes elsewhere in this file. Catalog
+// writes stay admin only — there's no separate "librarian" role — but the catalog itself (and
+// derived availability) now rides along in GET /api/bootstrap for every role, backing the
+// student-facing search & discovery screen (see getBootstrap's own comments). Only the raw
+// checkout list stays admin-only. No dedicated list routes here, same convention as Training
+// Providers above.
+app.post('/api/library/resources', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
     const repository = request.repository!;
-    const body = libraryBookInputSchema.parse(request.body);
-    const book = await repository.createLibraryBook(body);
+    const body = libraryResourceInputSchema.parse(request.body);
+    const resource = await repository.createLibraryResource(body);
 
-    if (!book) {
-      response.status(400).json({ message: 'Title, author and at least one copy are required.' });
+    if (!resource) {
+      response.status(400).json({ message: 'Title, author, language, and either a copy count (for a book) or a link (for an electronic resource/research material) are required.' });
       return;
     }
 
-    response.status(201).json(book);
+    response.status(201).json(resource);
   } catch (error) {
     next(error);
   }
 });
 
-app.put('/api/library/books/:bookId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.put('/api/library/resources/:resourceId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
     const repository = request.repository!;
-    const body = libraryBookInputSchema.parse(request.body);
-    const result = await repository.updateLibraryBook(request.params['bookId'] as string, body);
+    const body = libraryResourceInputSchema.parse(request.body);
+    const result = await repository.updateLibraryResource(request.params['resourceId'] as string, body);
 
     if (!result) {
-      response.status(404).json({ message: 'Book not found.' });
+      response.status(404).json({ message: 'Resource not found, or the title/author/language/copies/link fields were incomplete.' });
       return;
     }
 
     if ('status' in result) {
-      response.status(409).json({ message: 'Cannot reduce copies below the number currently checked out.' });
+      response.status(409).json({ message: 'Cannot reduce copies below the number currently checked out, or change a book with active checkouts to another type.' });
       return;
     }
 
@@ -4259,13 +4271,13 @@ app.put('/api/library/books/:bookId', requireAdministrator, requireLibraryManage
   }
 });
 
-app.delete('/api/library/books/:bookId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.delete('/api/library/resources/:resourceId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
     const repository = request.repository!;
-    const result = await repository.deleteLibraryBook(request.params['bookId'] as string);
+    const result = await repository.deleteLibraryResource(request.params['resourceId'] as string);
 
     if (result.status === 'not-found') {
-      response.status(404).json({ message: 'Book not found.' });
+      response.status(404).json({ message: 'Resource not found.' });
       return;
     }
 
@@ -4289,6 +4301,7 @@ app.post('/api/library/checkouts', requireAdministrator, requireLibraryManagemen
     if ('errorCode' in result) {
       const messagesByCode: Record<typeof result.errorCode, string> = {
         'book-not-found': 'Book not found.',
+        'not-a-book': 'Only books can be checked out — electronic resources and research material are always accessible via their link.',
         'student-not-found': 'Learner not found.',
         'no-copies-available': 'No copies of this book are available right now.',
       };

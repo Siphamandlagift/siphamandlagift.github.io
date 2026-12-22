@@ -33,8 +33,9 @@ import {
   TrainingProviderRecord,
   TrainingProgrammeInput,
   TrainingProgrammeRecord,
-  LibraryBookInput,
-  LibraryBookRecord,
+  LibraryResourceInput,
+  LibraryResourceRecord,
+  LibraryResourceType,
   LibraryCheckoutRecord,
   TrainingQuestionType,
   VideoCheckpoint,
@@ -507,13 +508,16 @@ type TrainingProgrammeFormControls = {
 
 type TrainingProgrammeFormGroup = FormGroup<TrainingProgrammeFormControls>;
 
-type LibraryBookFormControls = {
+type LibraryResourceFormControls = {
+  type: FormControl<LibraryResourceType>;
   title: FormControl<string>;
   author: FormControl<string>;
+  language: FormControl<string>;
   totalCopies: FormControl<number>;
+  link: FormControl<string>;
 };
 
-type LibraryBookFormGroup = FormGroup<LibraryBookFormControls>;
+type LibraryResourceFormGroup = FormGroup<LibraryResourceFormControls>;
 
 /** Best-effort "First Last" display name derived from the logged-in username/email,
  *  used when there's no richer profile name available for this account yet. */
@@ -6291,53 +6295,62 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
               <section class="admin-section-card">
                 <div class="admin-toolbar">
-                  <span class="admin-chip">{{ managerData.libraryBooks().length }} titles</span>
-                  <button type="button" class="admin-secondary-btn" (click)="openAddLibraryBookForm()">Add Book</button>
+                  <span class="admin-chip">{{ managerData.libraryResources().length }} resources</span>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLibraryResourceForm()">Add Resource</button>
                 </div>
 
                 <div class="training-provider-table-wrap">
-                  <div class="training-provider-row library-book-row training-provider-table-head">
+                  <div class="training-provider-row library-resource-row training-provider-table-head">
                     <span>Title</span>
                     <span>Author</span>
-                    <span>Total Copies</span>
-                    <span>Available</span>
+                    <span>Type</span>
+                    <span>Language</span>
+                    <span>Copies / Link</span>
                     <span>Actions</span>
                   </div>
 
                   <div class="training-provider-list">
-                  @for (book of managerData.libraryBooks(); track book.id) {
-                    <article class="training-provider-row library-book-row">
+                  @for (resource of managerData.libraryResources(); track resource.id) {
+                    <article class="training-provider-row library-resource-row">
                       <div class="training-provider-cell training-provider-primary">
-                        <span class="training-provider-avatar" aria-hidden="true">{{ book.title[0] }}</span>
+                        <span class="training-provider-avatar" aria-hidden="true">{{ resource.title[0] }}</span>
                         <div>
                           <div class="admin-user-field-label">Title</div>
-                          <div class="training-provider-name">{{ book.title }}</div>
+                          <div class="training-provider-name">{{ resource.title }}</div>
                         </div>
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Author</div>
-                        <span>{{ book.author }}</span>
+                        <span>{{ resource.author }}</span>
                       </div>
                       <div class="training-provider-cell">
-                        <div class="admin-user-field-label">Total Copies</div>
-                        <span>{{ book.totalCopies }}</span>
+                        <div class="admin-user-field-label">Type</div>
+                        <span class="provider-status-pill provider-status-pill-active">{{ libraryResourceTypeLabel(resource.type) }}</span>
                       </div>
                       <div class="training-provider-cell">
-                        <div class="admin-user-field-label">Available</div>
-                        <span class="provider-status-pill" [class.provider-status-pill-active]="libraryAvailableCopies(book) > 0" [class.provider-status-pill-expired]="libraryAvailableCopies(book) <= 0">
-                          {{ libraryAvailableCopies(book) }}
-                        </span>
+                        <div class="admin-user-field-label">Language</div>
+                        <span>{{ resource.language }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Copies / Link</div>
+                        @if (resource.type === 'book') {
+                          <span class="provider-status-pill" [class.provider-status-pill-active]="libraryAvailableCopies(resource) > 0" [class.provider-status-pill-expired]="libraryAvailableCopies(resource) <= 0">
+                            {{ libraryAvailableCopies(resource) }} / {{ resource.totalCopies }}
+                          </span>
+                        } @else {
+                          <a [href]="resource.link" target="_blank" rel="noopener noreferrer" class="admin-inline-btn">Open link</a>
+                        }
                       </div>
                       <div class="training-provider-cell training-provider-actions-cell">
                         <div class="admin-user-field-label">Actions</div>
                         <div class="admin-user-actions">
-                          <button type="button" class="admin-inline-btn" (click)="openLibraryBookEditor(book)">Edit</button>
-                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryBook(book)">Delete</button>
+                          <button type="button" class="admin-inline-btn" (click)="openLibraryResourceEditor(resource)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryResource(resource)">Delete</button>
                         </div>
                       </div>
                     </article>
                   } @empty {
-                    <div class="admin-empty-state">No books added yet. Click "Add Book" to create your first catalog entry.</div>
+                    <div class="admin-empty-state">No resources added yet. Click "Add Resource" to create your first catalog entry.</div>
                   }
                   </div>
                 </div>
@@ -6353,10 +6366,12 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                     Book
                     <select [formControl]="checkoutBookIdControl">
                       <option value="" disabled>-- Select a book --</option>
-                      @for (book of managerData.libraryBooks(); track book.id) {
-                        <option [value]="book.id" [disabled]="libraryAvailableCopies(book) <= 0">
-                          {{ book.title }} ({{ libraryAvailableCopies(book) }} available)
-                        </option>
+                      @for (book of managerData.libraryResources(); track book.id) {
+                        @if (book.type === 'book') {
+                          <option [value]="book.id" [disabled]="libraryAvailableCopies(book) <= 0">
+                            {{ book.title }} ({{ libraryAvailableCopies(book) }} available)
+                          </option>
+                        }
                       }
                     </select>
                   </label>
@@ -6425,52 +6440,60 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
               </section>
             </section>
 
-            @if (showAddLibraryBookModal()) {
-              <div class="admin-modal-backdrop" (click)="closeAddLibraryBookForm()">
-                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-book-title" (click)="$event.stopPropagation()">
+            @if (showAddLibraryResourceModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibraryResourceForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-resource-title" (click)="$event.stopPropagation()">
                   <div class="admin-section-card-header">
-                    <h2 id="admin-add-library-book-title">Add Book</h2>
+                    <h2 id="admin-add-library-resource-title">Add Resource</h2>
                     <span>Manual entry</span>
                   </div>
 
-                  @if (libraryBookFormError(); as message) {
+                  @if (libraryResourceFormError(); as message) {
                     <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
                   }
 
-                  <form class="admin-edit-form" [formGroup]="addLibraryBookForm" (ngSubmit)="saveNewLibraryBook()">
-                    <ng-container [ngTemplateOutlet]="libraryBookFormFields" [ngTemplateOutletContext]="{ form: addLibraryBookForm }"></ng-container>
+                  <form class="admin-edit-form" [formGroup]="addLibraryResourceForm" (ngSubmit)="saveNewLibraryResource()">
+                    <ng-container [ngTemplateOutlet]="libraryResourceFormFields" [ngTemplateOutletContext]="{ form: addLibraryResourceForm }"></ng-container>
                     <div class="admin-form-actions">
-                      <button type="submit" class="admin-primary-btn" [disabled]="addLibraryBookForm.invalid">Save book</button>
-                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibraryBookForm()">Cancel</button>
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibraryResourceForm.invalid">Save resource</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibraryResourceForm()">Cancel</button>
                     </div>
                   </form>
                 </section>
               </div>
             }
 
-            @if (editingLibraryBookId()) {
-              <div class="admin-modal-backdrop" (click)="cancelLibraryBookEdit()">
-                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-book-title" (click)="$event.stopPropagation()">
+            @if (editingLibraryResourceId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibraryResourceEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-resource-title" (click)="$event.stopPropagation()">
                   <div class="admin-section-card-header">
-                    <h2 id="admin-edit-library-book-title">Edit Book</h2>
+                    <h2 id="admin-edit-library-resource-title">Edit Resource</h2>
                   </div>
 
-                  @if (libraryBookFormError(); as message) {
+                  @if (libraryResourceFormError(); as message) {
                     <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
                   }
 
-                  <form class="admin-edit-form" [formGroup]="libraryBookEditForm" (ngSubmit)="saveLibraryBookEdit()">
-                    <ng-container [ngTemplateOutlet]="libraryBookFormFields" [ngTemplateOutletContext]="{ form: libraryBookEditForm }"></ng-container>
+                  <form class="admin-edit-form" [formGroup]="libraryResourceEditForm" (ngSubmit)="saveLibraryResourceEdit()">
+                    <ng-container [ngTemplateOutlet]="libraryResourceFormFields" [ngTemplateOutletContext]="{ form: libraryResourceEditForm }"></ng-container>
                     <div class="admin-form-actions">
-                      <button type="submit" class="admin-primary-btn" [disabled]="libraryBookEditForm.invalid">Save changes</button>
-                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryBookEdit()">Cancel</button>
+                      <button type="submit" class="admin-primary-btn" [disabled]="libraryResourceEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryResourceEdit()">Cancel</button>
                     </div>
                   </form>
                 </section>
               </div>
             }
 
-            <ng-template #libraryBookFormFields let-form="form">
+            <ng-template #libraryResourceFormFields let-form="form">
+              <label>
+                Type
+                <select [formControl]="form.controls.type">
+                  <option value="book">Book</option>
+                  <option value="electronic-resource">Electronic Resource</option>
+                  <option value="research-material">Research Material</option>
+                </select>
+              </label>
               <label>
                 Title
                 <input type="text" [formControl]="form.controls.title" />
@@ -6480,9 +6503,20 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 <input type="text" [formControl]="form.controls.author" />
               </label>
               <label>
-                Total Copies
-                <input type="number" min="1" [formControl]="form.controls.totalCopies" />
+                Language
+                <input type="text" [formControl]="form.controls.language" placeholder="e.g. English, isiZulu, Afrikaans" />
               </label>
+              @if (form.controls.type.value === 'book') {
+                <label>
+                  Total Copies
+                  <input type="number" min="1" [formControl]="form.controls.totalCopies" />
+                </label>
+              } @else {
+                <label>
+                  Link / URL
+                  <input type="text" [formControl]="form.controls.link" placeholder="https://..." />
+                </label>
+              }
             </ng-template>
           }
 
@@ -11488,6 +11522,10 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
     .library-checkout-row {
       grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 1fr);
+    }
+
+    .library-resource-row {
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr);
     }
 
     .training-programme-linked-courses {
@@ -18788,11 +18826,11 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly editingTrainingProgrammeId = signal<string | null>(null);
   readonly trainingProgrammeFormError = signal('');
 
-  readonly addLibraryBookForm = this.createLibraryBookForm();
-  readonly libraryBookEditForm = this.createLibraryBookForm();
-  readonly showAddLibraryBookModal = signal(false);
-  readonly editingLibraryBookId = signal<string | null>(null);
-  readonly libraryBookFormError = signal('');
+  readonly addLibraryResourceForm = this.createLibraryResourceForm();
+  readonly libraryResourceEditForm = this.createLibraryResourceForm();
+  readonly showAddLibraryResourceModal = signal(false);
+  readonly editingLibraryResourceId = signal<string | null>(null);
+  readonly libraryResourceFormError = signal('');
   readonly checkoutBookIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly checkoutStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly checkingOutBook = signal(false);
@@ -20678,91 +20716,136 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
   }
 
-  private createLibraryBookForm(): LibraryBookFormGroup {
-    return new FormGroup<LibraryBookFormControls>({
+  private createLibraryResourceForm(): LibraryResourceFormGroup {
+    const form = new FormGroup<LibraryResourceFormControls>({
+      type: new FormControl<LibraryResourceType>('book', { nonNullable: true, validators: [Validators.required] }),
       title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       author: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      language: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       totalCopies: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
+      link: new FormControl('', { nonNullable: true }),
     });
+
+    // totalCopies only applies to a 'book'; link only to an 'electronic-resource'/'research-
+    // material' (see LibraryResourceRecord's own comment) — toggle which one is actually required
+    // as the admin switches Type, rather than validating a field the chosen type doesn't use.
+    form.controls.type.valueChanges.subscribe((type) => {
+      if (type === 'book') {
+        form.controls.totalCopies.setValidators([Validators.required, Validators.min(1)]);
+        form.controls.link.clearValidators();
+      } else {
+        form.controls.totalCopies.clearValidators();
+        form.controls.link.setValidators([Validators.required]);
+      }
+      form.controls.totalCopies.updateValueAndValidity({ emitEvent: false });
+      form.controls.link.updateValueAndValidity({ emitEvent: false });
+    });
+
+    return form;
   }
 
-  private buildLibraryBookInputFromForm(form: LibraryBookFormGroup): LibraryBookInput {
+  private buildLibraryResourceInputFromForm(form: LibraryResourceFormGroup): LibraryResourceInput {
     const value = form.getRawValue();
-    return { title: value.title, author: value.author, totalCopies: Number(value.totalCopies) };
+    return {
+      type: value.type,
+      title: value.title,
+      author: value.author,
+      language: value.language,
+      totalCopies: value.type === 'book' ? Number(value.totalCopies) : null,
+      link: value.type === 'book' ? null : value.link.trim(),
+    };
   }
 
-  openAddLibraryBookForm() {
-    this.addLibraryBookForm.reset({ title: '', author: '', totalCopies: 1 });
-    this.libraryBookFormError.set('');
-    this.showAddLibraryBookModal.set(true);
+  openAddLibraryResourceForm() {
+    this.addLibraryResourceForm.reset({ type: 'book', title: '', author: '', language: '', totalCopies: 1, link: '' });
+    this.libraryResourceFormError.set('');
+    this.showAddLibraryResourceModal.set(true);
   }
 
-  closeAddLibraryBookForm() {
-    this.showAddLibraryBookModal.set(false);
+  closeAddLibraryResourceForm() {
+    this.showAddLibraryResourceModal.set(false);
   }
 
-  async saveNewLibraryBook() {
-    if (this.addLibraryBookForm.invalid) {
-      this.addLibraryBookForm.markAllAsTouched();
+  async saveNewLibraryResource() {
+    if (this.addLibraryResourceForm.invalid) {
+      this.addLibraryResourceForm.markAllAsTouched();
       return;
     }
 
-    this.libraryBookFormError.set('');
-    const input = this.buildLibraryBookInputFromForm(this.addLibraryBookForm);
+    this.libraryResourceFormError.set('');
+    const input = this.buildLibraryResourceInputFromForm(this.addLibraryResourceForm);
     try {
-      await firstValueFrom(this.managerData.createLibraryBook(input));
-      this.closeAddLibraryBookForm();
+      await firstValueFrom(this.managerData.createLibraryResource(input));
+      this.closeAddLibraryResourceForm();
     } catch {
-      this.libraryBookFormError.set('Could not save this book. Please check your connection and try again.');
+      this.libraryResourceFormError.set('Could not save this resource. Please check your connection and try again.');
     }
   }
 
-  openLibraryBookEditor(book: LibraryBookRecord) {
-    this.libraryBookEditForm.setValue({ title: book.title, author: book.author, totalCopies: book.totalCopies });
-    this.libraryBookFormError.set('');
-    this.editingLibraryBookId.set(book.id);
+  openLibraryResourceEditor(resource: LibraryResourceRecord) {
+    this.libraryResourceEditForm.setValue({
+      type: resource.type,
+      title: resource.title,
+      author: resource.author,
+      language: resource.language,
+      totalCopies: resource.totalCopies ?? 1,
+      link: resource.link ?? '',
+    });
+    this.libraryResourceFormError.set('');
+    this.editingLibraryResourceId.set(resource.id);
   }
 
-  cancelLibraryBookEdit() {
-    this.editingLibraryBookId.set(null);
+  cancelLibraryResourceEdit() {
+    this.editingLibraryResourceId.set(null);
   }
 
-  async saveLibraryBookEdit() {
-    const bookId = this.editingLibraryBookId();
-    if (!bookId || this.libraryBookEditForm.invalid) {
-      this.libraryBookEditForm.markAllAsTouched();
+  async saveLibraryResourceEdit() {
+    const resourceId = this.editingLibraryResourceId();
+    if (!resourceId || this.libraryResourceEditForm.invalid) {
+      this.libraryResourceEditForm.markAllAsTouched();
       return;
     }
 
-    this.libraryBookFormError.set('');
-    const input = this.buildLibraryBookInputFromForm(this.libraryBookEditForm);
+    this.libraryResourceFormError.set('');
+    const input = this.buildLibraryResourceInputFromForm(this.libraryResourceEditForm);
     try {
-      await firstValueFrom(this.managerData.updateLibraryBook(bookId, input));
-      this.cancelLibraryBookEdit();
+      await firstValueFrom(this.managerData.updateLibraryResource(resourceId, input));
+      this.cancelLibraryResourceEdit();
     } catch (error: any) {
-      this.libraryBookFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+      this.libraryResourceFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
     }
   }
 
-  async deleteLibraryBook(book: LibraryBookRecord) {
-    const shouldDelete = confirm(`Remove "${book.title}" from the library catalog?`);
+  async deleteLibraryResource(resource: LibraryResourceRecord) {
+    const shouldDelete = confirm(`Remove "${resource.title}" from the library catalog?`);
     if (!shouldDelete) {
       return;
     }
 
     try {
-      await firstValueFrom(this.managerData.deleteLibraryBook(book.id));
-      if (this.editingLibraryBookId() === book.id) {
-        this.cancelLibraryBookEdit();
+      await firstValueFrom(this.managerData.deleteLibraryResource(resource.id));
+      if (this.editingLibraryResourceId() === resource.id) {
+        this.cancelLibraryResourceEdit();
       }
     } catch (error: any) {
-      alert(error?.error?.message || `Failed to remove "${book.title}". Please check your connection and try again.`);
+      alert(error?.error?.message || `Failed to remove "${resource.title}". Please check your connection and try again.`);
     }
   }
 
-  libraryAvailableCopies(book: LibraryBookRecord): number {
-    const activeCount = this.managerData.libraryCheckouts().filter((checkout) => checkout.bookId === book.id && checkout.status === 'checked-out').length;
-    return book.totalCopies - activeCount;
+  libraryResourceTypeLabel(type: LibraryResourceType): string {
+    switch (type) {
+      case 'book': return 'Book';
+      case 'electronic-resource': return 'Electronic Resource';
+      case 'research-material': return 'Research Material';
+    }
+  }
+
+  // Only meaningful for a 'book' — electronic resources/research material have no checkouts and
+  // are always accessible, so this always returns 0 for them (callers branch on resource.type
+  // before showing this, see the catalog table/checkout form in the template).
+  libraryAvailableCopies(resource: LibraryResourceRecord): number {
+    const activeCount = this.managerData.libraryCheckouts().filter((checkout) => checkout.bookId === resource.id && checkout.status === 'checked-out').length;
+    return (resource.totalCopies ?? 0) - activeCount;
   }
 
   libraryStudentName(studentId: string): string {
@@ -20771,7 +20854,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   }
 
   libraryBookTitle(bookId: string): string {
-    const book = this.managerData.libraryBooks().find((entry) => entry.id === bookId);
+    const book = this.managerData.libraryResources().find((entry) => entry.id === bookId);
     return book ? book.title : 'Unknown book';
   }
 

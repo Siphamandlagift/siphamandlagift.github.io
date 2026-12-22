@@ -659,23 +659,38 @@ export type TrainingProgrammeInput = Omit<TrainingProgrammeRecord, 'id' | 'creat
 
 // Library Management: a separate add-on module (see requireLibraryManagement in server.ts and
 // CompanyRecord.libraryManagement below), not one of the plan-gated features in plan-features.ts.
-// A flat, admin-owned book catalog — same shape/reasoning as TrainingProviderRecord above.
-// "Available copies" is deliberately not a field here; it's always derived from totalCopies minus
-// this book's still-checked-out LibraryCheckoutRecords, so it can never drift out of sync.
-export type LibraryBookRecord = {
+// A flat, admin-owned catalog spanning three resource types — same shape/reasoning as
+// TrainingProviderRecord above, widened from the original books-only catalog to support the
+// student-facing search & discovery screen (see getBootstrap's own comment on libraryResources).
+export type LibraryResourceType = 'book' | 'electronic-resource' | 'research-material';
+
+// totalCopies/link are mutually exclusive by type, not a discriminated union — kept as plain
+// nullable fields (same flat-shape convention as TrainingProgrammeRecord.credits above) since
+// every other field in this codebase's record types works the same way. A 'book' uses
+// totalCopies and checks in/out via LibraryCheckoutRecord below; an 'electronic-resource' or
+// 'research-material' uses link instead — always open to everyone, nothing to check out.
+export type LibraryResourceRecord = {
   id: string;
+  type: LibraryResourceType;
   title: string;
   author: string;
-  totalCopies: number;
+  // Free text (e.g. "English", "isiZulu", "Afrikaans") rather than a fixed enum — a catalog can
+  // hold whatever languages its resources actually come in. The student search screen's language
+  // filter is built from whatever distinct values are present, not a hardcoded list.
+  language: string;
+  totalCopies: number | null;
+  link: string | null;
   createdOn: string;
 };
 
-export type LibraryBookInput = Omit<LibraryBookRecord, 'id' | 'createdOn'>;
+export type LibraryResourceInput = Omit<LibraryResourceRecord, 'id' | 'createdOn'>;
 
 export type LibraryCheckoutStatus = 'checked-out' | 'returned';
 
-// One copy of one book, out to one learner. v1 is deliberately manual — no due dates, fines or
-// reservations (see the Library Management System design decision) — so this is the whole record.
+// One copy of one book, out to one learner. Only ever created against a 'book'-type resource —
+// electronic resources/research material have nothing to check out. v1 is deliberately manual —
+// no due dates, fines or reservations (see the Library Management System design decision) — so
+// this is the whole record.
 export type LibraryCheckoutRecord = {
   id: string;
   bookId: string;
@@ -1088,7 +1103,7 @@ export type LmsDataStore = {
   successorNominations: SuccessorNominationRecord[];
   trainingProviders: TrainingProviderRecord[];
   trainingProgrammes: TrainingProgrammeRecord[];
-  libraryBooks: LibraryBookRecord[];
+  libraryResources: LibraryResourceRecord[];
   libraryCheckouts: LibraryCheckoutRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
@@ -1118,6 +1133,14 @@ export type LmsBootstrapResponse = {
   // Same "added by the route handler, not the repository" reasoning as plan above — whether this
   // company's Super Admin has switched the Library Management add-on on, independent of plan.
   libraryManagementEnabled?: boolean;
+  // Readable by every role (unlike libraryCheckouts below, which stays admin-only) — the catalog
+  // backs the student-facing search & discovery screen, not just the admin's own management UI.
+  libraryResources?: LibraryResourceRecord[];
+  // resourceId -> copies still available right now (totalCopies minus active checkouts), for
+  // every 'book'-type resource. Computed server-side in getBootstrap so every role can show
+  // availability without ever seeing the raw LibraryCheckoutRecord list (which names the
+  // borrowing student) — see libraryCheckouts' own admin-only comment below.
+  libraryAvailableCopies?: Record<string, number>;
   students: EnrollmentStudentRecord[];
   // Only the current year's entries — same "fetch a past year on demand" convention as
   // kpiEntriesByStudent below (GET /students/:studentId/idp-entries/:year).
@@ -1159,9 +1182,10 @@ export type LmsBootstrapResponse = {
   // directory, not something a student has any reason to see.
   trainingProviders: TrainingProviderRecord[];
   trainingProgrammes: TrainingProgrammeRecord[];
-  // Administrator only — a training manager gets empty arrays here (see getBootstrap): there's no
-  // separate "librarian" role in v1, and this isn't meant for the general manager/student roster.
-  libraryBooks: LibraryBookRecord[];
+  // Administrator only — a training manager gets an empty array here (see getBootstrap): the raw
+  // checkout record names the borrowing student, which is the admin's own management concern,
+  // not something to surface on the shared roster (libraryResources/libraryAvailableCopies above
+  // are the privacy-safe projection every role gets instead).
   libraryCheckouts: LibraryCheckoutRecord[];
 };
 
