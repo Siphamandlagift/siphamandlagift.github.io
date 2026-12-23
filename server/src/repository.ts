@@ -96,6 +96,10 @@ import {
   LibrarySubscriptionRecord,
   LegalDepositInput,
   LegalDepositRecord,
+  LibrarySerialInput,
+  LibrarySerialRecord,
+  LibrarySerialIssueInput,
+  LibrarySerialIssueRecord,
 } from './contracts.js';
 
 const configuredDataDirectory = process.env['LMS_DATA_DIRECTORY']?.trim();
@@ -140,6 +144,8 @@ export const firestoreCollectionNames = [
   'libraryOrders',
   'librarySubscriptions',
   'legalDeposits',
+  'librarySerials',
+  'librarySerialIssues',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -1450,6 +1456,8 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryOrders: data.libraryOrders ?? defaults.libraryOrders,
     librarySubscriptions: data.librarySubscriptions ?? defaults.librarySubscriptions,
     legalDeposits: data.legalDeposits ?? defaults.legalDeposits,
+    librarySerials: data.librarySerials ?? defaults.librarySerials,
+    librarySerialIssues: data.librarySerialIssues ?? defaults.librarySerialIssues,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1703,6 +1711,8 @@ export class LmsRepository {
         libraryOrders: data.libraryOrders,
         librarySubscriptions: data.librarySubscriptions,
         legalDeposits: data.legalDeposits,
+        librarySerials: data.librarySerials,
+        librarySerialIssues: data.librarySerialIssues,
       };
     }
 
@@ -5227,6 +5237,145 @@ export class LmsRepository {
     return true;
   }
 
+  async createLibrarySerial(input: LibrarySerialInput) {
+    const title = input.title.trim();
+    const publisherName = input.publisherName.trim();
+    const frequency = input.frequency.trim();
+    if (!title || !publisherName || !frequency) {
+      return null;
+    }
+
+    const data = await this.read();
+    const serial: LibrarySerialRecord = {
+      id: `library-serial-${Date.now()}`,
+      title,
+      publisherName,
+      issn: input.issn.trim(),
+      frequency,
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.librarySerials.push(serial);
+    await this.write(data);
+    return serial;
+  }
+
+  async updateLibrarySerial(serialId: string, input: LibrarySerialInput) {
+    const title = input.title.trim();
+    const publisherName = input.publisherName.trim();
+    const frequency = input.frequency.trim();
+    if (!title || !publisherName || !frequency) {
+      return null;
+    }
+
+    const data = await this.read();
+    const serialIndex = data.librarySerials.findIndex((serial) => serial.id === serialId);
+    if (serialIndex === -1) {
+      return null;
+    }
+
+    const updatedSerial: LibrarySerialRecord = {
+      ...data.librarySerials[serialIndex],
+      title,
+      publisherName,
+      issn: input.issn.trim(),
+      frequency,
+      notes: input.notes.trim(),
+    };
+
+    data.librarySerials[serialIndex] = updatedSerial;
+    await this.write(data);
+    return updatedSerial;
+  }
+
+  async deleteLibrarySerial(serialId: string): Promise<{ status: 'deleted' | 'not-found' | 'in-use' }> {
+    const data = await this.read();
+    if (!data.librarySerials.some((serial) => serial.id === serialId)) {
+      return { status: 'not-found' };
+    }
+    if (data.librarySerialIssues.some((issue) => issue.serialId === serialId)) {
+      return { status: 'in-use' };
+    }
+
+    data.librarySerials = data.librarySerials.filter((serial) => serial.id !== serialId);
+    await this.write(data);
+    return { status: 'deleted' };
+  }
+
+  async createLibrarySerialIssue(input: LibrarySerialIssueInput) {
+    const serialId = input.serialId.trim();
+    const issueLabel = input.issueLabel.trim();
+    const expectedDate = input.expectedDate.trim();
+    if (!serialId || !issueLabel || !expectedDate) {
+      return null;
+    }
+
+    const data = await this.read();
+    if (!data.librarySerials.some((serial) => serial.id === serialId)) {
+      return null;
+    }
+
+    const issue: LibrarySerialIssueRecord = {
+      id: `library-serial-issue-${Date.now()}`,
+      serialId,
+      issueLabel,
+      expectedDate,
+      status: input.status,
+      receivedDate: input.status === 'received' ? new Date().toISOString() : null,
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.librarySerialIssues.push(issue);
+    await this.write(data);
+    return issue;
+  }
+
+  async updateLibrarySerialIssue(issueId: string, input: LibrarySerialIssueInput) {
+    const serialId = input.serialId.trim();
+    const issueLabel = input.issueLabel.trim();
+    const expectedDate = input.expectedDate.trim();
+    if (!serialId || !issueLabel || !expectedDate) {
+      return null;
+    }
+
+    const data = await this.read();
+    const issueIndex = data.librarySerialIssues.findIndex((issue) => issue.id === issueId);
+    if (issueIndex === -1) {
+      return null;
+    }
+    if (!data.librarySerials.some((serial) => serial.id === serialId)) {
+      return null;
+    }
+    const existingIssue = data.librarySerialIssues[issueIndex];
+
+    const updatedIssue: LibrarySerialIssueRecord = {
+      ...existingIssue,
+      serialId,
+      issueLabel,
+      expectedDate,
+      status: input.status,
+      receivedDate: input.status === 'received' ? (existingIssue.receivedDate ?? new Date().toISOString()) : null,
+      notes: input.notes.trim(),
+    };
+
+    data.librarySerialIssues[issueIndex] = updatedIssue;
+    await this.write(data);
+    return updatedIssue;
+  }
+
+  async deleteLibrarySerialIssue(issueId: string) {
+    const data = await this.read();
+    if (!data.librarySerialIssues.some((issue) => issue.id === issueId)) {
+      return false;
+    }
+
+    data.librarySerialIssues = data.librarySerialIssues.filter((issue) => issue.id !== issueId);
+    await this.write(data);
+    return true;
+  }
+
   protected formatDisplayDate(date: Date) {
     return new Intl.DateTimeFormat('en-ZA', {
       day: '2-digit',
@@ -5353,6 +5502,8 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryOrders,
       librarySubscriptions,
       legalDeposits,
+      librarySerials,
+      librarySerialIssues,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -5379,6 +5530,8 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryOrders'),
       this.readCollection('librarySubscriptions'),
       this.readCollection('legalDeposits'),
+      this.readCollection('librarySerials'),
+      this.readCollection('librarySerialIssues'),
     ]);
 
     const hasStoredCollections = [
@@ -5406,6 +5559,8 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryOrders,
       librarySubscriptions,
       legalDeposits,
+      librarySerials,
+      librarySerialIssues,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -5445,6 +5600,8 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryOrders,
       librarySubscriptions,
       legalDeposits,
+      librarySerials,
+      librarySerialIssues,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,

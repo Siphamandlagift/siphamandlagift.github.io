@@ -1321,6 +1321,22 @@ const legalDepositInputSchema = z.object({
   notes: z.string(),
 }).transform((input) => ({ ...input, linkedResourceId: input.linkedResourceId ?? null }));
 
+const librarySerialInputSchema = z.object({
+  title: z.string().min(1),
+  publisherName: z.string().min(1),
+  issn: z.string(),
+  frequency: z.string().min(1),
+  notes: z.string(),
+});
+
+const librarySerialIssueInputSchema = z.object({
+  serialId: z.string().min(1),
+  issueLabel: z.string().min(1),
+  expectedDate: z.string().min(1),
+  status: z.enum(['expected', 'received', 'claimed']),
+  notes: z.string(),
+});
+
 const successionDevelopmentActionSchema = z.object({
   id: z.string().min(1),
   description: z.string(),
@@ -4943,6 +4959,98 @@ app.delete('/api/library/legal-deposits/:depositId', requireAdministrator, requi
     const deleted = await repository.deleteLegalDeposit(request.params['depositId'] as string);
     if (!deleted) {
       response.status(404).json({ message: 'Legal deposit record not found.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/serials', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = librarySerialInputSchema.parse(request.body);
+    const serial = await repository.createLibrarySerial(body);
+    if (!serial) {
+      response.status(400).json({ message: 'Title, publisher and frequency are required.' });
+      return;
+    }
+    response.status(201).json(serial);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/serials/:serialId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = librarySerialInputSchema.parse(request.body);
+    const serial = await repository.updateLibrarySerial(request.params['serialId'] as string, body);
+    if (!serial) {
+      response.status(404).json({ message: 'Serial not found, or the title/publisher/frequency fields were incomplete.' });
+      return;
+    }
+    response.json(serial);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/serials/:serialId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.deleteLibrarySerial(request.params['serialId'] as string);
+    if (result.status === 'not-found') {
+      response.status(404).json({ message: 'Serial not found.' });
+      return;
+    }
+    if (result.status === 'in-use') {
+      response.status(409).json({ message: 'This serial has tracked issues — remove those first.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/serial-issues', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = librarySerialIssueInputSchema.parse(request.body);
+    const issue = await repository.createLibrarySerialIssue(body);
+    if (!issue) {
+      response.status(400).json({ message: 'A valid serial, issue label and expected date are required.' });
+      return;
+    }
+    response.status(201).json(issue);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/serial-issues/:issueId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = librarySerialIssueInputSchema.parse(request.body);
+    const issue = await repository.updateLibrarySerialIssue(request.params['issueId'] as string, body);
+    if (!issue) {
+      response.status(404).json({ message: 'Issue not found, or the serial/issue label/expected date fields were incomplete.' });
+      return;
+    }
+    response.json(issue);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/serial-issues/:issueId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLibrarySerialIssue(request.params['issueId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Issue not found.' });
       return;
     }
     response.status(204).end();

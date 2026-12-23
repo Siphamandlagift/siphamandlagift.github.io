@@ -730,6 +730,33 @@ export type LegalDepositRecord = {
 
 export type LegalDepositInput = Omit<LegalDepositRecord, 'id' | 'receivedOn' | 'createdOn'>;
 
+export type LibrarySerialRecord = {
+  id: string;
+  title: string;
+  publisherName: string;
+  issn: string;
+  frequency: string;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibrarySerialInput = Omit<LibrarySerialRecord, 'id' | 'createdOn'>;
+
+export type LibrarySerialIssueStatus = 'expected' | 'received' | 'claimed';
+
+export type LibrarySerialIssueRecord = {
+  id: string;
+  serialId: string;
+  issueLabel: string;
+  expectedDate: string;
+  status: LibrarySerialIssueStatus;
+  receivedDate: string | null;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibrarySerialIssueInput = Omit<LibrarySerialIssueRecord, 'id' | 'receivedDate' | 'createdOn'>;
+
 export type SuccessionDevelopmentAction = {
   id: string;
   description: string;
@@ -939,6 +966,8 @@ export class TrainingManagerDataService {
   private readonly libraryOrdersSignal = signal<LibraryOrderRecord[]>([]);
   private readonly librarySubscriptionsSignal = signal<LibrarySubscriptionRecord[]>([]);
   private readonly legalDepositsSignal = signal<LegalDepositRecord[]>([]);
+  private readonly librarySerialsSignal = signal<LibrarySerialRecord[]>([]);
+  private readonly librarySerialIssuesSignal = signal<LibrarySerialIssueRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
 
@@ -1182,6 +1211,8 @@ export class TrainingManagerDataService {
   readonly libraryOrders = this.libraryOrdersSignal.asReadonly();
   readonly librarySubscriptions = this.librarySubscriptionsSignal.asReadonly();
   readonly legalDeposits = this.legalDepositsSignal.asReadonly();
+  readonly librarySerials = this.librarySerialsSignal.asReadonly();
+  readonly librarySerialIssues = this.librarySerialIssuesSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
   // but an exact === comparison would silently show zero requests if they ever drift apart
@@ -1677,6 +1708,8 @@ export class TrainingManagerDataService {
         this.libraryOrdersSignal.set(bootstrap.libraryOrders ?? []);
         this.librarySubscriptionsSignal.set(bootstrap.librarySubscriptions ?? []);
         this.legalDepositsSignal.set(bootstrap.legalDeposits ?? []);
+        this.librarySerialsSignal.set(bootstrap.librarySerials ?? []);
+        this.librarySerialIssuesSignal.set(bootstrap.librarySerialIssues ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -3907,6 +3940,8 @@ export class TrainingManagerDataService {
           this.libraryOrdersSignal.set(bootstrap.libraryOrders ?? []);
           this.librarySubscriptionsSignal.set(bootstrap.librarySubscriptions ?? []);
           this.legalDepositsSignal.set(bootstrap.legalDeposits ?? []);
+          this.librarySerialsSignal.set(bootstrap.librarySerials ?? []);
+          this.librarySerialIssuesSignal.set(bootstrap.librarySerialIssues ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no
@@ -4399,6 +4434,42 @@ export class TrainingManagerDataService {
   deleteLegalDeposit(depositId: string): Observable<void> {
     return this.backend.deleteLegalDeposit(depositId).pipe(
       tap(() => this.legalDepositsSignal.update((deposits) => deposits.filter((entry) => entry.id !== depositId))),
+    );
+  }
+
+  createLibrarySerial(input: LibrarySerialInput): Observable<LibrarySerialRecord> {
+    return this.backend.createLibrarySerial(input).pipe(
+      tap((serial) => this.librarySerialsSignal.update((serials) => [...serials, serial])),
+    );
+  }
+
+  updateLibrarySerial(serialId: string, input: LibrarySerialInput): Observable<LibrarySerialRecord> {
+    return this.backend.updateLibrarySerial(serialId, input).pipe(
+      tap((serial) => this.librarySerialsSignal.update((serials) => serials.map((entry) => (entry.id === serial.id ? serial : entry)))),
+    );
+  }
+
+  deleteLibrarySerial(serialId: string): Observable<void> {
+    return this.backend.deleteLibrarySerial(serialId).pipe(
+      tap(() => this.librarySerialsSignal.update((serials) => serials.filter((entry) => entry.id !== serialId))),
+    );
+  }
+
+  createLibrarySerialIssue(input: LibrarySerialIssueInput): Observable<LibrarySerialIssueRecord> {
+    return this.backend.createLibrarySerialIssue(input).pipe(
+      tap((issue) => this.librarySerialIssuesSignal.update((issues) => [...issues, issue])),
+    );
+  }
+
+  updateLibrarySerialIssue(issueId: string, input: LibrarySerialIssueInput): Observable<LibrarySerialIssueRecord> {
+    return this.backend.updateLibrarySerialIssue(issueId, input).pipe(
+      tap((issue) => this.librarySerialIssuesSignal.update((issues) => issues.map((entry) => (entry.id === issue.id ? issue : entry)))),
+    );
+  }
+
+  deleteLibrarySerialIssue(issueId: string): Observable<void> {
+    return this.backend.deleteLibrarySerialIssue(issueId).pipe(
+      tap(() => this.librarySerialIssuesSignal.update((issues) => issues.filter((entry) => entry.id !== issueId))),
     );
   }
 

@@ -885,6 +885,49 @@ export type LegalDepositRecord = {
 
 export type LegalDepositInput = Omit<LegalDepositRecord, 'id' | 'receivedOn' | 'createdOn'>;
 
+// Serials: a journal/magazine title tracked for ongoing check-in. publisherName is free text,
+// same reasoning as LegalDepositRecord.publisherName above — independent of
+// LibrarySupplierRecord. frequency is free text (e.g. "Weekly", "Monthly", "Quarterly") — same
+// reasoning as LibrarySubscriptionRecord.renewalPeriod: real publication schedules vary too much
+// to usefully constrain.
+export type LibrarySerialRecord = {
+  id: string;
+  title: string;
+  publisherName: string;
+  issn: string;
+  frequency: string;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibrarySerialInput = Omit<LibrarySerialRecord, 'id' | 'createdOn'>;
+
+export type LibrarySerialIssueStatus = 'expected' | 'received' | 'claimed';
+
+// One expected issue of one serial — its own flat, foreign-keyed record (serialId), same
+// convention as LibraryOrderRecord/LibrarySubscriptionRecord referencing supplierId/budgetId,
+// rather than an ever-growing array nested inside LibrarySerialRecord (a weekly title run over
+// years would make that array unbounded). issueLabel is free text (e.g. "Vol. 12 No. 3",
+// "January 2026") since numbering conventions vary by publication. "Missing" is never stored —
+// always derived by comparing expectedDate to today for an issue not yet 'received' (see
+// isSerialIssueMissing client-side), same reasoning as LibraryCheckoutRecord.dueDate/
+// LegalDepositRecord.dueDate above. 'claimed' records that the library has already written to
+// the publisher chasing this issue — it's still treated as missing until it's actually received.
+// receivedDate is never part of the input; it's auto-set/cleared from status, same convention as
+// LibraryOrderRecord.receivedOn.
+export type LibrarySerialIssueRecord = {
+  id: string;
+  serialId: string;
+  issueLabel: string;
+  expectedDate: string;
+  status: LibrarySerialIssueStatus;
+  receivedDate: string | null;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibrarySerialIssueInput = Omit<LibrarySerialIssueRecord, 'id' | 'receivedDate' | 'createdOn'>;
+
 export type SuccessionDevelopmentAction = {
   id: string;
   description: string;
@@ -1296,6 +1339,8 @@ export type LmsDataStore = {
   libraryOrders: LibraryOrderRecord[];
   librarySubscriptions: LibrarySubscriptionRecord[];
   legalDeposits: LegalDepositRecord[];
+  librarySerials: LibrarySerialRecord[];
+  librarySerialIssues: LibrarySerialIssueRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1390,6 +1435,9 @@ export type LmsBootstrapResponse = {
   // Same visibility as the other Acquisitions-style lists above (both admin and manager) — legal
   // deposit obligations aren't tied to any one student either.
   legalDeposits: LegalDepositRecord[];
+  // Serials — same flat, ownerless visibility as the lists above.
+  librarySerials: LibrarySerialRecord[];
+  librarySerialIssues: LibrarySerialIssueRecord[];
 };
 
 export type StudentSnapshotResponse = {

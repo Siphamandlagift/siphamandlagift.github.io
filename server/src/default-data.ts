@@ -169,6 +169,8 @@ export function createDefaultData(companyId = ''): LmsDataStore {
     libraryOrders: [],
     librarySubscriptions: [],
     legalDeposits: [],
+    librarySerials: [],
+    librarySerialIssues: [],
     updatedAt: new Date().toISOString(),
     currentKpiYear: new Date().getFullYear(),
     kpiYearsOpened: [new Date().getFullYear()],

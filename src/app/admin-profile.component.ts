@@ -55,6 +55,11 @@ import {
   LegalDepositInput,
   LegalDepositRecord,
   LegalDepositStatus,
+  LibrarySerialInput,
+  LibrarySerialRecord,
+  LibrarySerialIssueInput,
+  LibrarySerialIssueRecord,
+  LibrarySerialIssueStatus,
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
@@ -600,6 +605,24 @@ type LegalDepositFormControls = {
 };
 type LegalDepositFormGroup = FormGroup<LegalDepositFormControls>;
 
+type LibrarySerialFormControls = {
+  title: FormControl<string>;
+  publisherName: FormControl<string>;
+  issn: FormControl<string>;
+  frequency: FormControl<string>;
+  notes: FormControl<string>;
+};
+type LibrarySerialFormGroup = FormGroup<LibrarySerialFormControls>;
+
+type LibrarySerialIssueFormControls = {
+  serialId: FormControl<string>;
+  issueLabel: FormControl<string>;
+  expectedDate: FormControl<string>;
+  status: FormControl<LibrarySerialIssueStatus>;
+  notes: FormControl<string>;
+};
+type LibrarySerialIssueFormGroup = FormGroup<LibrarySerialIssueFormControls>;
+
 /** Best-effort "First Last" display name derived from the logged-in username/email,
  *  used when there's no richer profile name available for this account yet. */
 function deriveDisplayNameFromIdentity(username: string | undefined, email: string | undefined): string {
@@ -871,6 +894,15 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                     </svg>
                   </span>
                   <span>Legal Deposit</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'serials'" (click)="selectLibrarySubPanel('serials')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M6 4.5h9.5L19 8v11.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <path d="M8.5 9.5h7M8.5 13h7M8.5 16.5h4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                    </svg>
+                  </span>
+                  <span>Serials</span>
                 </button>
               </div>
             }
@@ -7281,6 +7313,121 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 </div>
               </section>
               }
+
+              @if (librarySubPanel() === 'serials') {
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Serials — Titles</p>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLibrarySerialForm()">Add Serial</button>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row training-provider-table-head">
+                    <span>Title</span>
+                    <span>Publisher</span>
+                    <span>ISSN</span>
+                    <span>Frequency</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (serial of managerData.librarySerials(); track serial.id) {
+                    <article class="training-provider-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ serial.title[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Title</div>
+                          <div class="training-provider-name">{{ serial.title }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Publisher</div>
+                        <span>{{ serial.publisherName }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">ISSN</div>
+                        <span>{{ serial.issn || '—' }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Frequency</div>
+                        <span>{{ serial.frequency }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibrarySerialEditor(serial)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibrarySerial(serial)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No serials added yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Serials — Issues</p>
+                  <span class="admin-chip">{{ missingSerialIssuesCount() }} missing</span>
+                  <button type="button" class="admin-secondary-btn" [disabled]="!managerData.librarySerials().length" (click)="openAddLibrarySerialIssueForm()">Add Issue</button>
+                </div>
+                @if (!managerData.librarySerials().length) {
+                  <p class="admin-field-hint">Add a serial first before tracking its issues.</p>
+                }
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row training-provider-table-head">
+                    <span>Serial</span>
+                    <span>Issue</span>
+                    <span>Expected Date</span>
+                    <span>Status</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (issue of managerData.librarySerialIssues(); track issue.id) {
+                    <article class="training-provider-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ librarySerialTitle(issue.serialId)[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Serial</div>
+                          <div class="training-provider-name">{{ librarySerialTitle(issue.serialId) }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Issue</div>
+                        <span>{{ issue.issueLabel }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Expected Date</div>
+                        <span>{{ issue.expectedDate }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Status</div>
+                        <span class="provider-status-pill"
+                          [class.provider-status-pill-active]="issue.status === 'received'"
+                          [class.provider-status-pill-pending]="issue.status !== 'received' && !isSerialIssueMissing(issue)"
+                          [class.provider-status-pill-expired]="isSerialIssueMissing(issue)">
+                          {{ isSerialIssueMissing(issue) ? 'Missing' : serialIssueStatusLabel(issue.status) }}
+                        </span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibrarySerialIssueEditor(issue)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibrarySerialIssue(issue)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No issues tracked yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+              }
             </section>
 
             <library-barcode-scanner
@@ -7696,6 +7843,141 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   @for (resource of managerData.libraryResources(); track resource.id) {
                     <option [value]="resource.id">{{ resource.title }}</option>
                   }
+                </select>
+              </label>
+              <label class="admin-edit-form-span-2">
+                Notes
+                <input type="text" [formControl]="form.controls.notes" />
+              </label>
+            </ng-template>
+
+            @if (showAddLibrarySerialModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibrarySerialForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-serial-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-library-serial-title">Add Serial</h2>
+                  </div>
+                  @if (librarySerialFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibrarySerialForm" (ngSubmit)="saveNewLibrarySerial()">
+                    <ng-container [ngTemplateOutlet]="librarySerialFormFields" [ngTemplateOutletContext]="{ form: addLibrarySerialForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibrarySerialForm.invalid">Save serial</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibrarySerialForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibrarySerialId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibrarySerialEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-serial-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-serial-title">Edit Serial</h2>
+                  </div>
+                  @if (librarySerialFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="librarySerialEditForm" (ngSubmit)="saveLibrarySerialEdit()">
+                    <ng-container [ngTemplateOutlet]="librarySerialFormFields" [ngTemplateOutletContext]="{ form: librarySerialEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="librarySerialEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibrarySerialEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #librarySerialFormFields let-form="form">
+              <label>
+                Title
+                <input type="text" [formControl]="form.controls.title" />
+              </label>
+              <label>
+                Publisher
+                <input type="text" [formControl]="form.controls.publisherName" />
+              </label>
+              <label>
+                ISSN
+                <input type="text" [formControl]="form.controls.issn" />
+              </label>
+              <label>
+                Frequency
+                <input type="text" [formControl]="form.controls.frequency" placeholder="e.g. Weekly, Monthly, Quarterly" />
+              </label>
+              <label class="admin-edit-form-span-2">
+                Notes
+                <input type="text" [formControl]="form.controls.notes" />
+              </label>
+            </ng-template>
+
+            @if (showAddLibrarySerialIssueModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibrarySerialIssueForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-serial-issue-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-library-serial-issue-title">Add Issue</h2>
+                  </div>
+                  @if (librarySerialIssueFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibrarySerialIssueForm" (ngSubmit)="saveNewLibrarySerialIssue()">
+                    <ng-container [ngTemplateOutlet]="librarySerialIssueFormFields" [ngTemplateOutletContext]="{ form: addLibrarySerialIssueForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibrarySerialIssueForm.invalid">Save issue</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibrarySerialIssueForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibrarySerialIssueId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibrarySerialIssueEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-serial-issue-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-serial-issue-title">Edit Issue</h2>
+                  </div>
+                  @if (librarySerialIssueFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="librarySerialIssueEditForm" (ngSubmit)="saveLibrarySerialIssueEdit()">
+                    <ng-container [ngTemplateOutlet]="librarySerialIssueFormFields" [ngTemplateOutletContext]="{ form: librarySerialIssueEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="librarySerialIssueEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibrarySerialIssueEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #librarySerialIssueFormFields let-form="form">
+              <label>
+                Serial
+                <select [formControl]="form.controls.serialId">
+                  <option value="" disabled>-- Select a serial --</option>
+                  @for (serial of managerData.librarySerials(); track serial.id) {
+                    <option [value]="serial.id">{{ serial.title }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Issue
+                <input type="text" [formControl]="form.controls.issueLabel" placeholder="e.g. Vol. 12 No. 3, January 2026" />
+              </label>
+              <label>
+                Expected Date
+                <input type="date" [formControl]="form.controls.expectedDate" />
+              </label>
+              <label>
+                Status
+                <select [formControl]="form.controls.status">
+                  <option value="expected">Expected</option>
+                  <option value="received">Received</option>
+                  <option value="claimed">Claimed</option>
                 </select>
               </label>
               <label class="admin-edit-form-span-2">
@@ -20319,6 +20601,18 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly editingLegalDepositId = signal<string | null>(null);
   readonly legalDepositFormError = signal('');
 
+  readonly addLibrarySerialForm = this.createLibrarySerialForm();
+  readonly librarySerialEditForm = this.createLibrarySerialForm();
+  readonly showAddLibrarySerialModal = signal(false);
+  readonly editingLibrarySerialId = signal<string | null>(null);
+  readonly librarySerialFormError = signal('');
+
+  readonly addLibrarySerialIssueForm = this.createLibrarySerialIssueForm();
+  readonly librarySerialIssueEditForm = this.createLibrarySerialIssueForm();
+  readonly showAddLibrarySerialIssueModal = signal(false);
+  readonly editingLibrarySerialIssueId = signal<string | null>(null);
+  readonly librarySerialIssueFormError = signal('');
+
   readonly libraryCatalogSearchQuery = signal('');
   readonly filteredLibraryCatalog = computed(() => {
     const query = this.libraryCatalogSearchQuery().trim().toLowerCase();
@@ -20342,7 +20636,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // Library's own left-pane sub-navigation — one sub-section's content shown at a time, instead
   // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
   // on one long page.
-  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit'>('catalog');
+  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials'>('catalog');
 
   selectLibrarySubPanel(panel: ReturnType<typeof this.librarySubPanel>) {
     this.librarySubPanel.set(panel);
@@ -23442,6 +23736,221 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   overdueLegalDepositsCount(): number {
     return this.managerData.legalDeposits().filter((deposit) => this.isLegalDepositOverdue(deposit)).length;
+  }
+
+  // ── Serials ────────────────────────────────────────────────────────────
+  private createLibrarySerialForm(): LibrarySerialFormGroup {
+    return new FormGroup<LibrarySerialFormControls>({
+      title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      publisherName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      issn: new FormControl('', { nonNullable: true }),
+      frequency: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLibrarySerialInputFromForm(form: LibrarySerialFormGroup): LibrarySerialInput {
+    const value = form.getRawValue();
+    return {
+      title: value.title,
+      publisherName: value.publisherName,
+      issn: value.issn.trim(),
+      frequency: value.frequency.trim(),
+      notes: value.notes.trim(),
+    };
+  }
+
+  openAddLibrarySerialForm() {
+    this.addLibrarySerialForm.reset({ title: '', publisherName: '', issn: '', frequency: '', notes: '' });
+    this.librarySerialFormError.set('');
+    this.showAddLibrarySerialModal.set(true);
+  }
+
+  closeAddLibrarySerialForm() {
+    this.showAddLibrarySerialModal.set(false);
+  }
+
+  async saveNewLibrarySerial() {
+    if (this.addLibrarySerialForm.invalid) {
+      this.addLibrarySerialForm.markAllAsTouched();
+      return;
+    }
+
+    this.librarySerialFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibrarySerial(this.buildLibrarySerialInputFromForm(this.addLibrarySerialForm)));
+      this.closeAddLibrarySerialForm();
+    } catch (error: any) {
+      this.librarySerialFormError.set(error?.error?.message || 'Could not save this serial. Please check your connection and try again.');
+    }
+  }
+
+  openLibrarySerialEditor(serial: LibrarySerialRecord) {
+    this.librarySerialEditForm.setValue({
+      title: serial.title,
+      publisherName: serial.publisherName,
+      issn: serial.issn,
+      frequency: serial.frequency,
+      notes: serial.notes,
+    });
+    this.librarySerialFormError.set('');
+    this.editingLibrarySerialId.set(serial.id);
+  }
+
+  cancelLibrarySerialEdit() {
+    this.editingLibrarySerialId.set(null);
+  }
+
+  async saveLibrarySerialEdit() {
+    const serialId = this.editingLibrarySerialId();
+    if (!serialId || this.librarySerialEditForm.invalid) {
+      this.librarySerialEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.librarySerialFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibrarySerial(serialId, this.buildLibrarySerialInputFromForm(this.librarySerialEditForm)));
+      this.cancelLibrarySerialEdit();
+    } catch (error: any) {
+      this.librarySerialFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibrarySerial(serial: LibrarySerialRecord) {
+    const shouldDelete = confirm(`Remove the "${serial.title}" serial?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibrarySerial(serial.id));
+      if (this.editingLibrarySerialId() === serial.id) {
+        this.cancelLibrarySerialEdit();
+      }
+    } catch (error: any) {
+      alert(error?.error?.message || `Failed to remove the "${serial.title}" serial. Please check your connection and try again.`);
+    }
+  }
+
+  librarySerialTitle(serialId: string): string {
+    const serial = this.managerData.librarySerials().find((entry) => entry.id === serialId);
+    return serial ? serial.title : 'Unknown serial';
+  }
+
+  private createLibrarySerialIssueForm(): LibrarySerialIssueFormGroup {
+    return new FormGroup<LibrarySerialIssueFormControls>({
+      serialId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      issueLabel: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      expectedDate: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      status: new FormControl<LibrarySerialIssueStatus>('expected', { nonNullable: true, validators: [Validators.required] }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLibrarySerialIssueInputFromForm(form: LibrarySerialIssueFormGroup): LibrarySerialIssueInput {
+    const value = form.getRawValue();
+    return {
+      serialId: value.serialId,
+      issueLabel: value.issueLabel,
+      expectedDate: value.expectedDate,
+      status: value.status,
+      notes: value.notes.trim(),
+    };
+  }
+
+  openAddLibrarySerialIssueForm() {
+    this.addLibrarySerialIssueForm.reset({
+      serialId: this.managerData.librarySerials()[0]?.id ?? '', issueLabel: '', expectedDate: this.libraryDateString(30), status: 'expected', notes: '',
+    });
+    this.librarySerialIssueFormError.set('');
+    this.showAddLibrarySerialIssueModal.set(true);
+  }
+
+  closeAddLibrarySerialIssueForm() {
+    this.showAddLibrarySerialIssueModal.set(false);
+  }
+
+  async saveNewLibrarySerialIssue() {
+    if (this.addLibrarySerialIssueForm.invalid) {
+      this.addLibrarySerialIssueForm.markAllAsTouched();
+      return;
+    }
+
+    this.librarySerialIssueFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibrarySerialIssue(this.buildLibrarySerialIssueInputFromForm(this.addLibrarySerialIssueForm)));
+      this.closeAddLibrarySerialIssueForm();
+    } catch (error: any) {
+      this.librarySerialIssueFormError.set(error?.error?.message || 'Could not save this issue. Please check your connection and try again.');
+    }
+  }
+
+  openLibrarySerialIssueEditor(issue: LibrarySerialIssueRecord) {
+    this.librarySerialIssueEditForm.setValue({
+      serialId: issue.serialId,
+      issueLabel: issue.issueLabel,
+      expectedDate: issue.expectedDate,
+      status: issue.status,
+      notes: issue.notes,
+    });
+    this.librarySerialIssueFormError.set('');
+    this.editingLibrarySerialIssueId.set(issue.id);
+  }
+
+  cancelLibrarySerialIssueEdit() {
+    this.editingLibrarySerialIssueId.set(null);
+  }
+
+  async saveLibrarySerialIssueEdit() {
+    const issueId = this.editingLibrarySerialIssueId();
+    if (!issueId || this.librarySerialIssueEditForm.invalid) {
+      this.librarySerialIssueEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.librarySerialIssueFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibrarySerialIssue(issueId, this.buildLibrarySerialIssueInputFromForm(this.librarySerialIssueEditForm)));
+      this.cancelLibrarySerialIssueEdit();
+    } catch (error: any) {
+      this.librarySerialIssueFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibrarySerialIssue(issue: LibrarySerialIssueRecord) {
+    const shouldDelete = confirm(`Remove the "${issue.issueLabel}" issue of "${this.librarySerialTitle(issue.serialId)}"?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibrarySerialIssue(issue.id));
+      if (this.editingLibrarySerialIssueId() === issue.id) {
+        this.cancelLibrarySerialIssueEdit();
+      }
+    } catch {
+      alert(`Failed to remove the "${issue.issueLabel}" issue. Please check your connection and try again.`);
+    }
+  }
+
+  isSerialIssueMissing(issue: LibrarySerialIssueRecord): boolean {
+    return issue.status !== 'received' && issue.expectedDate < this.libraryDateString(0);
+  }
+
+  serialIssueStatusLabel(status: LibrarySerialIssueStatus): string {
+    switch (status) {
+      case 'received':
+        return 'Received';
+      case 'claimed':
+        return 'Claimed';
+      default:
+        return 'Expected';
+    }
+  }
+
+  missingSerialIssuesCount(): number {
+    return this.managerData.librarySerialIssues().filter((issue) => this.isSerialIssueMissing(issue)).length;
   }
 
   private buildStudentInputFromForm(form: UserFormGroup): EnrollmentStudentInput {

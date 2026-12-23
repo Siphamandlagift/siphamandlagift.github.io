@@ -54,6 +54,10 @@ import type {
   LibrarySubscriptionRecord,
   LegalDepositInput,
   LegalDepositRecord,
+  LibrarySerialInput,
+  LibrarySerialRecord,
+  LibrarySerialIssueInput,
+  LibrarySerialIssueRecord,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -132,6 +136,8 @@ export type LmsBootstrapResponse = {
   libraryOrders?: LibraryOrderRecord[];
   librarySubscriptions?: LibrarySubscriptionRecord[];
   legalDeposits?: LegalDepositRecord[];
+  librarySerials?: LibrarySerialRecord[];
+  librarySerialIssues?: LibrarySerialIssueRecord[];
   // Added by the server's /api/bootstrap route handler — see plan-features.ts's own comment on
   // `plan` above; this flag is independent of plan (it's a separate add-on toggle).
   libraryManagementEnabled?: boolean;
@@ -869,6 +875,30 @@ export class LmsBackendService {
 
   deleteLegalDeposit(depositId: string): Observable<void> {
     return this.http.delete<void>(`${this.config.baseUrl}/library/legal-deposits/${depositId}`);
+  }
+
+  createLibrarySerial(input: LibrarySerialInput): Observable<LibrarySerialRecord> {
+    return this.http.post<LibrarySerialRecord>(`${this.config.baseUrl}/library/serials`, input);
+  }
+
+  updateLibrarySerial(serialId: string, input: LibrarySerialInput): Observable<LibrarySerialRecord> {
+    return this.http.put<LibrarySerialRecord>(`${this.config.baseUrl}/library/serials/${serialId}`, input);
+  }
+
+  deleteLibrarySerial(serialId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/serials/${serialId}`);
+  }
+
+  createLibrarySerialIssue(input: LibrarySerialIssueInput): Observable<LibrarySerialIssueRecord> {
+    return this.http.post<LibrarySerialIssueRecord>(`${this.config.baseUrl}/library/serial-issues`, input);
+  }
+
+  updateLibrarySerialIssue(issueId: string, input: LibrarySerialIssueInput): Observable<LibrarySerialIssueRecord> {
+    return this.http.put<LibrarySerialIssueRecord>(`${this.config.baseUrl}/library/serial-issues/${issueId}`, input);
+  }
+
+  deleteLibrarySerialIssue(issueId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/serial-issues/${issueId}`);
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {
