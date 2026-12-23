@@ -16,13 +16,14 @@ import {
   StudentMentorshipProgressEntry,
   StudentMentorshipProgressReport,
 } from './student-data.service';
-import { ExternalTrainingRequestRecord, ExternalTrainingRequestStatus, LibraryResourceRecord, LibraryResourceType, StudentIdpEntry, StudentKpiEntry, StudentKpiScore, TrainingManagerDataService } from './training-manager-data.service';
+import { ExternalTrainingRequestRecord, ExternalTrainingRequestStatus, LibraryDigitalRepositoryItemRecord, LibraryResourceRecord, LibraryResourceType, StudentIdpEntry, StudentKpiEntry, StudentKpiScore, TrainingManagerDataService } from './training-manager-data.service';
 import { LmsBackendService, type LoginRole } from './lms-backend.service';
 import { LmsBrandingService, LmsBrandThemeOption } from './lms-branding.service';
 import { clearLmsAuthSession, combineDisplayName, companyLoginRoute, companyScopedRoute, createLmsSessionRecord, readLmsCompanyUrlSlug, readLmsSessionRecord, writeLmsCompanyUrlSlug } from './session-auth';
 import { isFeatureAllowedForPlan } from './plan-features';
 import { LogoutConfirmDialogComponent } from './logout-confirm-dialog.component';
 import { LoadingSpinnerComponent } from './loading-spinner.component';
+import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer.component';
 
 @Component({
   selector: 'student-profile',
@@ -38,6 +39,7 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
     StudentProfileSettingsComponent,
     LogoutConfirmDialogComponent,
     LoadingSpinnerComponent,
+    LibraryDigitalItemViewerComponent,
   ],
   template: `
     <div
@@ -1643,7 +1645,7 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
                 </div>
                 <p class="utility-card-copy" *ngIf="item.description">{{ item.description }}</p>
                 <div class="library-discovery-card-footer">
-                  <a [href]="item.fileUrl" target="_blank" rel="noopener noreferrer" class="library-discovery-open-link">Open {{ item.fileName }}</a>
+                  <button type="button" class="library-discovery-open-link" (click)="openDigitalRepositoryItemPreview(item)">View {{ item.fileName }}</button>
                 </div>
               </article>
               <article class="utility-card" *ngIf="!managerData.libraryDigitalRepositoryItems().length">
@@ -1651,6 +1653,12 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
                 <p class="utility-card-copy">Check back later for digitised books, archives and other material.</p>
               </article>
             </div>
+
+            <library-digital-item-viewer
+              *ngIf="viewingDigitalRepositoryItem() as previewItem"
+              [open]="true"
+              [item]="previewItem"
+              (closed)="closeDigitalRepositoryItemPreview()"></library-digital-item-viewer>
           </section>
 
           <student-profile-settings *ngIf="selectedPanel() === 'profile'"></student-profile-settings>
@@ -3613,6 +3621,9 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
       font-size: 0.82rem;
       font-weight: 600;
       text-decoration: none;
+      border: none;
+      cursor: pointer;
+      font-family: inherit;
     }
 
     @media (max-width: 720px) {
@@ -5449,6 +5460,15 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   readonly libraryDiscoverySearchQuery = signal('');
   readonly libraryDiscoveryTypeFilter = signal<'all' | LibraryResourceType>('all');
   readonly libraryDiscoveryLanguageFilter = signal('all');
+  readonly viewingDigitalRepositoryItem = signal<LibraryDigitalRepositoryItemRecord | null>(null);
+
+  openDigitalRepositoryItemPreview(item: LibraryDigitalRepositoryItemRecord) {
+    this.viewingDigitalRepositoryItem.set(item);
+  }
+
+  closeDigitalRepositoryItemPreview() {
+    this.viewingDigitalRepositoryItem.set(null);
+  }
 
   readonly libraryDiscoveryLanguageOptions = computed(() => {
     const languages = new Set(

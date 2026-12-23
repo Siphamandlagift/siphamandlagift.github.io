@@ -79,6 +79,7 @@ import type { StudentCertificateLicence, StudentCertificateStatus, StudentCourse
 import { clearLmsAuthSession, combineDisplayName, companyLoginRoute, companyScopedRoute, createLmsSessionRecord, readLmsCompanyUrlSlug, readLmsSessionRecord, writeLmsCompanyUrlSlug } from './session-auth';
 import { LogoutConfirmDialogComponent } from './logout-confirm-dialog.component';
 import { LibraryBarcodeScannerComponent } from './library-barcode-scanner.component';
+import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer.component';
 import { LoadingSpinnerComponent } from './loading-spinner.component';
 import { PublishedOfferingDetailComponent } from './published-offering-detail.component';
 import { PublishedOfferingCardComponent } from './published-offering-card.component';
@@ -670,7 +671,7 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
 @Component({
   selector: 'admin-profile',
-  imports: [CommonModule, ReactiveFormsModule, LogoutConfirmDialogComponent, LoadingSpinnerComponent, PublishedOfferingCardComponent, PublishedOfferingDetailComponent, PowerPointWindowComponent, LibraryBarcodeScannerComponent],
+  imports: [CommonModule, ReactiveFormsModule, LogoutConfirmDialogComponent, LoadingSpinnerComponent, PublishedOfferingCardComponent, PublishedOfferingDetailComponent, PowerPointWindowComponent, LibraryBarcodeScannerComponent, LibraryDigitalItemViewerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '(document:keydown.escape)': 'handleOverlayEscape()',
@@ -7562,7 +7563,7 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">File</div>
-                        <a [href]="item.fileUrl" target="_blank" rel="noopener noreferrer" class="admin-inline-btn">{{ item.fileName }}</a>
+                        <button type="button" class="admin-inline-btn" (click)="openLibraryDigitalRepositoryItemPreview(item)">View {{ item.fileName }}</button>
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Uploaded On</div>
@@ -8194,7 +8195,7 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 <span class="admin-field-group-label">File</span>
                 <label class="admin-upload-btn">
                   <span>{{ form.controls.fileName.value ? 'Replace file' : 'Choose file' }}</span>
-                  <input type="file" (change)="handleDigitalRepositoryItemFileSelected($event, form)" />
+                  <input type="file" accept=".pdf,image/*" (change)="handleDigitalRepositoryItemFileSelected($event, form)" />
                 </label>
                 @if (digitalRepositoryItemUploadProgress() !== null) {
                   <p class="admin-field-hint">Uploading… {{ digitalRepositoryItemUploadProgress() }}%</p>
@@ -8202,8 +8203,16 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 @if (form.controls.fileName.value && digitalRepositoryItemUploadProgress() === null) {
                   <p class="admin-field-hint">Current file: {{ form.controls.fileName.value }}</p>
                 }
+                <p class="admin-field-hint">PDF or image only — items are viewed on the system, not downloaded.</p>
               </div>
             </ng-template>
+
+            @if (viewingLibraryDigitalRepositoryItem(); as previewItem) {
+              <library-digital-item-viewer
+                [open]="true"
+                [item]="previewItem"
+                (closed)="closeLibraryDigitalRepositoryItemPreview()"></library-digital-item-viewer>
+            }
 
             @if (managingLibraryCopiesFor(); as copiesResource) {
               <div class="admin-modal-backdrop" (click)="closeLibraryItemCopiesModal()">
@@ -21069,6 +21078,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly libraryDigitalRepositoryItemFormError = signal('');
   readonly digitalRepositoryItemUploading = signal(false);
   readonly digitalRepositoryItemUploadProgress = signal<number | null>(null);
+  readonly viewingLibraryDigitalRepositoryItem = signal<LibraryDigitalRepositoryItemRecord | null>(null);
 
   readonly addLibraryItemCopyForm = this.createLibraryItemCopyForm();
   readonly libraryItemCopyEditForm = this.createLibraryItemCopyForm();
@@ -24571,6 +24581,14 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     if (input) {
       input.value = '';
     }
+  }
+
+  openLibraryDigitalRepositoryItemPreview(item: LibraryDigitalRepositoryItemRecord) {
+    this.viewingLibraryDigitalRepositoryItem.set(item);
+  }
+
+  closeLibraryDigitalRepositoryItemPreview() {
+    this.viewingLibraryDigitalRepositoryItem.set(null);
   }
 
   // ── Catalog: item copies (location/condition) ─────────────────────────
