@@ -52,6 +52,8 @@ import type {
   LibraryOrderRecord,
   LibrarySubscriptionInput,
   LibrarySubscriptionRecord,
+  LegalDepositInput,
+  LegalDepositRecord,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -129,6 +131,7 @@ export type LmsBootstrapResponse = {
   libraryBudgets?: LibraryBudgetRecord[];
   libraryOrders?: LibraryOrderRecord[];
   librarySubscriptions?: LibrarySubscriptionRecord[];
+  legalDeposits?: LegalDepositRecord[];
   // Added by the server's /api/bootstrap route handler — see plan-features.ts's own comment on
   // `plan` above; this flag is independent of plan (it's a separate add-on toggle).
   libraryManagementEnabled?: boolean;
@@ -854,6 +857,18 @@ export class LmsBackendService {
 
   deleteLibrarySubscription(subscriptionId: string): Observable<void> {
     return this.http.delete<void>(`${this.config.baseUrl}/library/subscriptions/${subscriptionId}`);
+  }
+
+  createLegalDeposit(input: LegalDepositInput): Observable<LegalDepositRecord> {
+    return this.http.post<LegalDepositRecord>(`${this.config.baseUrl}/library/legal-deposits`, input);
+  }
+
+  updateLegalDeposit(depositId: string, input: LegalDepositInput): Observable<LegalDepositRecord> {
+    return this.http.put<LegalDepositRecord>(`${this.config.baseUrl}/library/legal-deposits/${depositId}`, input);
+  }
+
+  deleteLegalDeposit(depositId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/legal-deposits/${depositId}`);
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {

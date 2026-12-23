@@ -94,6 +94,8 @@ import {
   LibraryOrderRecord,
   LibrarySubscriptionInput,
   LibrarySubscriptionRecord,
+  LegalDepositInput,
+  LegalDepositRecord,
 } from './contracts.js';
 
 const configuredDataDirectory = process.env['LMS_DATA_DIRECTORY']?.trim();
@@ -137,6 +139,7 @@ export const firestoreCollectionNames = [
   'libraryBudgets',
   'libraryOrders',
   'librarySubscriptions',
+  'legalDeposits',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -1446,6 +1449,7 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryBudgets: data.libraryBudgets ?? defaults.libraryBudgets,
     libraryOrders: data.libraryOrders ?? defaults.libraryOrders,
     librarySubscriptions: data.librarySubscriptions ?? defaults.librarySubscriptions,
+    legalDeposits: data.legalDeposits ?? defaults.legalDeposits,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1698,6 +1702,7 @@ export class LmsRepository {
         libraryBudgets: data.libraryBudgets,
         libraryOrders: data.libraryOrders,
         librarySubscriptions: data.librarySubscriptions,
+        legalDeposits: data.legalDeposits,
       };
     }
 
@@ -5147,6 +5152,81 @@ export class LmsRepository {
     return true;
   }
 
+  async createLegalDeposit(input: LegalDepositInput) {
+    const title = input.title.trim();
+    const publisherName = input.publisherName.trim();
+    const dueDate = input.dueDate.trim();
+    const expectedCopies = Math.round(input.expectedCopies);
+    if (!title || !publisherName || !dueDate || !Number.isFinite(expectedCopies) || expectedCopies < 1) {
+      return null;
+    }
+
+    const data = await this.read();
+    const linkedResourceId = input.linkedResourceId && data.libraryResources.some((resource) => resource.id === input.linkedResourceId) ? input.linkedResourceId : null;
+
+    const deposit: LegalDepositRecord = {
+      id: `legal-deposit-${Date.now()}`,
+      title,
+      publisherName,
+      expectedCopies,
+      dueDate,
+      status: input.status,
+      receivedOn: input.status === 'received' ? new Date().toISOString() : null,
+      linkedResourceId,
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.legalDeposits.push(deposit);
+    await this.write(data);
+    return deposit;
+  }
+
+  async updateLegalDeposit(depositId: string, input: LegalDepositInput) {
+    const title = input.title.trim();
+    const publisherName = input.publisherName.trim();
+    const dueDate = input.dueDate.trim();
+    const expectedCopies = Math.round(input.expectedCopies);
+    if (!title || !publisherName || !dueDate || !Number.isFinite(expectedCopies) || expectedCopies < 1) {
+      return null;
+    }
+
+    const data = await this.read();
+    const depositIndex = data.legalDeposits.findIndex((deposit) => deposit.id === depositId);
+    if (depositIndex === -1) {
+      return null;
+    }
+    const linkedResourceId = input.linkedResourceId && data.libraryResources.some((resource) => resource.id === input.linkedResourceId) ? input.linkedResourceId : null;
+    const existingDeposit = data.legalDeposits[depositIndex];
+
+    const updatedDeposit: LegalDepositRecord = {
+      ...existingDeposit,
+      title,
+      publisherName,
+      expectedCopies,
+      dueDate,
+      status: input.status,
+      receivedOn: input.status === 'received' ? (existingDeposit.receivedOn ?? new Date().toISOString()) : null,
+      linkedResourceId,
+      notes: input.notes.trim(),
+    };
+
+    data.legalDeposits[depositIndex] = updatedDeposit;
+    await this.write(data);
+    return updatedDeposit;
+  }
+
+  async deleteLegalDeposit(depositId: string) {
+    const data = await this.read();
+    if (!data.legalDeposits.some((deposit) => deposit.id === depositId)) {
+      return false;
+    }
+
+    data.legalDeposits = data.legalDeposits.filter((deposit) => deposit.id !== depositId);
+    await this.write(data);
+    return true;
+  }
+
   protected formatDisplayDate(date: Date) {
     return new Intl.DateTimeFormat('en-ZA', {
       day: '2-digit',
@@ -5272,6 +5352,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryBudgets,
       libraryOrders,
       librarySubscriptions,
+      legalDeposits,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -5297,6 +5378,7 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryBudgets'),
       this.readCollection('libraryOrders'),
       this.readCollection('librarySubscriptions'),
+      this.readCollection('legalDeposits'),
     ]);
 
     const hasStoredCollections = [
@@ -5323,6 +5405,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryBudgets,
       libraryOrders,
       librarySubscriptions,
+      legalDeposits,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -5361,6 +5444,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryBudgets,
       libraryOrders,
       librarySubscriptions,
+      legalDeposits,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,

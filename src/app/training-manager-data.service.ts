@@ -713,6 +713,23 @@ export type LibrarySubscriptionRecord = {
 
 export type LibrarySubscriptionInput = Omit<LibrarySubscriptionRecord, 'id' | 'createdOn'>;
 
+export type LegalDepositStatus = 'pending' | 'received' | 'waived';
+
+export type LegalDepositRecord = {
+  id: string;
+  title: string;
+  publisherName: string;
+  expectedCopies: number;
+  dueDate: string;
+  status: LegalDepositStatus;
+  receivedOn: string | null;
+  linkedResourceId: string | null;
+  notes: string;
+  createdOn: string;
+};
+
+export type LegalDepositInput = Omit<LegalDepositRecord, 'id' | 'receivedOn' | 'createdOn'>;
+
 export type SuccessionDevelopmentAction = {
   id: string;
   description: string;
@@ -921,6 +938,7 @@ export class TrainingManagerDataService {
   private readonly libraryBudgetsSignal = signal<LibraryBudgetRecord[]>([]);
   private readonly libraryOrdersSignal = signal<LibraryOrderRecord[]>([]);
   private readonly librarySubscriptionsSignal = signal<LibrarySubscriptionRecord[]>([]);
+  private readonly legalDepositsSignal = signal<LegalDepositRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
 
@@ -1163,6 +1181,7 @@ export class TrainingManagerDataService {
   readonly libraryBudgets = this.libraryBudgetsSignal.asReadonly();
   readonly libraryOrders = this.libraryOrdersSignal.asReadonly();
   readonly librarySubscriptions = this.librarySubscriptionsSignal.asReadonly();
+  readonly legalDeposits = this.legalDepositsSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
   // but an exact === comparison would silently show zero requests if they ever drift apart
@@ -1657,6 +1676,7 @@ export class TrainingManagerDataService {
         this.libraryBudgetsSignal.set(bootstrap.libraryBudgets ?? []);
         this.libraryOrdersSignal.set(bootstrap.libraryOrders ?? []);
         this.librarySubscriptionsSignal.set(bootstrap.librarySubscriptions ?? []);
+        this.legalDepositsSignal.set(bootstrap.legalDeposits ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -3886,6 +3906,7 @@ export class TrainingManagerDataService {
           this.libraryBudgetsSignal.set(bootstrap.libraryBudgets ?? []);
           this.libraryOrdersSignal.set(bootstrap.libraryOrders ?? []);
           this.librarySubscriptionsSignal.set(bootstrap.librarySubscriptions ?? []);
+          this.legalDepositsSignal.set(bootstrap.legalDeposits ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no
@@ -4360,6 +4381,24 @@ export class TrainingManagerDataService {
   deleteLibrarySubscription(subscriptionId: string): Observable<void> {
     return this.backend.deleteLibrarySubscription(subscriptionId).pipe(
       tap(() => this.librarySubscriptionsSignal.update((subscriptions) => subscriptions.filter((entry) => entry.id !== subscriptionId))),
+    );
+  }
+
+  createLegalDeposit(input: LegalDepositInput): Observable<LegalDepositRecord> {
+    return this.backend.createLegalDeposit(input).pipe(
+      tap((deposit) => this.legalDepositsSignal.update((deposits) => [...deposits, deposit])),
+    );
+  }
+
+  updateLegalDeposit(depositId: string, input: LegalDepositInput): Observable<LegalDepositRecord> {
+    return this.backend.updateLegalDeposit(depositId, input).pipe(
+      tap((deposit) => this.legalDepositsSignal.update((deposits) => deposits.map((entry) => (entry.id === deposit.id ? deposit : entry)))),
+    );
+  }
+
+  deleteLegalDeposit(depositId: string): Observable<void> {
+    return this.backend.deleteLegalDeposit(depositId).pipe(
+      tap(() => this.legalDepositsSignal.update((deposits) => deposits.filter((entry) => entry.id !== depositId))),
     );
   }
 

@@ -857,6 +857,34 @@ export type LibrarySubscriptionRecord = {
 
 export type LibrarySubscriptionInput = Omit<LibrarySubscriptionRecord, 'id' | 'createdOn'>;
 
+export type LegalDepositStatus = 'pending' | 'received' | 'waived';
+
+// Legal deposit: in many jurisdictions, publishers are legally required to submit a copy of
+// each publication to designated deposit libraries for preservation/archival purposes. This
+// records that obligation per publication and tracks whether it's been fulfilled.
+// publisherName is free text, independent of LibrarySupplierRecord (Acquisitions) — same
+// reasoning as LibraryResourceRecord.publisher: a legal-deposit publisher isn't necessarily a
+// registered supplier. linkedResourceId optionally points at the catalog entry once the
+// deposited copy has actually been catalogued — nullable and only validated when set, same
+// convention as LibraryOrderRecord.budgetId. receivedOn is never part of the input; it's
+// auto-set/cleared from status, same convention as LibraryOrderRecord.receivedOn. "Overdue" is
+// never stored — always derived by comparing dueDate to today for a still-'pending' record,
+// same reasoning as LibraryCheckoutRecord.dueDate.
+export type LegalDepositRecord = {
+  id: string;
+  title: string;
+  publisherName: string;
+  expectedCopies: number;
+  dueDate: string;
+  status: LegalDepositStatus;
+  receivedOn: string | null;
+  linkedResourceId: string | null;
+  notes: string;
+  createdOn: string;
+};
+
+export type LegalDepositInput = Omit<LegalDepositRecord, 'id' | 'receivedOn' | 'createdOn'>;
+
 export type SuccessionDevelopmentAction = {
   id: string;
   description: string;
@@ -1267,6 +1295,7 @@ export type LmsDataStore = {
   libraryBudgets: LibraryBudgetRecord[];
   libraryOrders: LibraryOrderRecord[];
   librarySubscriptions: LibrarySubscriptionRecord[];
+  legalDeposits: LegalDepositRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1358,6 +1387,9 @@ export type LmsBootstrapResponse = {
   libraryBudgets: LibraryBudgetRecord[];
   libraryOrders: LibraryOrderRecord[];
   librarySubscriptions: LibrarySubscriptionRecord[];
+  // Same visibility as the other Acquisitions-style lists above (both admin and manager) — legal
+  // deposit obligations aren't tied to any one student either.
+  legalDeposits: LegalDepositRecord[];
 };
 
 export type StudentSnapshotResponse = {

@@ -52,6 +52,9 @@ import {
   LibrarySubscriptionInput,
   LibrarySubscriptionRecord,
   LibrarySubscriptionStatus,
+  LegalDepositInput,
+  LegalDepositRecord,
+  LegalDepositStatus,
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
@@ -586,6 +589,17 @@ type LibrarySubscriptionFormControls = {
 };
 type LibrarySubscriptionFormGroup = FormGroup<LibrarySubscriptionFormControls>;
 
+type LegalDepositFormControls = {
+  title: FormControl<string>;
+  publisherName: FormControl<string>;
+  expectedCopies: FormControl<number>;
+  dueDate: FormControl<string>;
+  status: FormControl<LegalDepositStatus>;
+  linkedResourceId: FormControl<string>;
+  notes: FormControl<string>;
+};
+type LegalDepositFormGroup = FormGroup<LegalDepositFormControls>;
+
 /** Best-effort "First Last" display name derived from the logged-in username/email,
  *  used when there's no richer profile name available for this account yet. */
 function deriveDisplayNameFromIdentity(username: string | undefined, email: string | undefined): string {
@@ -848,6 +862,15 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                     </svg>
                   </span>
                   <span>Acquisitions</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'legal-deposit'" (click)="selectLibrarySubPanel('legal-deposit')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M7 4.5h8l3 3v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <path d="M9.5 13.5 11.5 15.5 15 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                    </svg>
+                  </span>
+                  <span>Legal Deposit</span>
                 </button>
               </div>
             }
@@ -7187,6 +7210,77 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 </div>
               </section>
               }
+
+              @if (librarySubPanel() === 'legal-deposit') {
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Legal Deposit</p>
+                  <span class="admin-chip">{{ pendingLegalDepositsCount() }} pending</span>
+                  <span class="admin-chip">{{ overdueLegalDepositsCount() }} overdue</span>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLegalDepositForm()">Add Deposit Record</button>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row library-acquisition-row training-provider-table-head">
+                    <span>Title</span>
+                    <span>Publisher</span>
+                    <span>Due Date</span>
+                    <span>Copies</span>
+                    <span>Status</span>
+                    <span>Linked Resource</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (deposit of managerData.legalDeposits(); track deposit.id) {
+                    <article class="training-provider-row library-acquisition-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ deposit.title[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Title</div>
+                          <div class="training-provider-name">{{ deposit.title }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Publisher</div>
+                        <span>{{ deposit.publisherName }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Due Date</div>
+                        <span>{{ deposit.dueDate }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Copies</div>
+                        <span>{{ deposit.expectedCopies }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Status</div>
+                        <span class="provider-status-pill"
+                          [class.provider-status-pill-active]="deposit.status === 'received'"
+                          [class.provider-status-pill-pending]="deposit.status === 'pending' && !isLegalDepositOverdue(deposit)"
+                          [class.provider-status-pill-expired]="deposit.status === 'waived' || isLegalDepositOverdue(deposit)">
+                          {{ isLegalDepositOverdue(deposit) ? 'Overdue' : legalDepositStatusLabel(deposit.status) }}
+                        </span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Linked Resource</div>
+                        <span>{{ deposit.linkedResourceId ? libraryBookTitle(deposit.linkedResourceId) : '—' }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLegalDepositEditor(deposit)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLegalDeposit(deposit)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No legal deposit records added yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+              }
             </section>
 
             <library-barcode-scanner
@@ -7522,6 +7616,86 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   <option value="active">Active</option>
                   <option value="cancelled">Cancelled</option>
                   <option value="expired">Expired</option>
+                </select>
+              </label>
+              <label class="admin-edit-form-span-2">
+                Notes
+                <input type="text" [formControl]="form.controls.notes" />
+              </label>
+            </ng-template>
+
+            @if (showAddLegalDepositModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLegalDepositForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-legal-deposit-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-legal-deposit-title">Add Deposit Record</h2>
+                  </div>
+                  @if (legalDepositFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLegalDepositForm" (ngSubmit)="saveNewLegalDeposit()">
+                    <ng-container [ngTemplateOutlet]="legalDepositFormFields" [ngTemplateOutletContext]="{ form: addLegalDepositForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLegalDepositForm.invalid">Save deposit record</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLegalDepositForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLegalDepositId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLegalDepositEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-legal-deposit-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-legal-deposit-title">Edit Deposit Record</h2>
+                  </div>
+                  @if (legalDepositFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="legalDepositEditForm" (ngSubmit)="saveLegalDepositEdit()">
+                    <ng-container [ngTemplateOutlet]="legalDepositFormFields" [ngTemplateOutletContext]="{ form: legalDepositEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="legalDepositEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLegalDepositEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #legalDepositFormFields let-form="form">
+              <label>
+                Title
+                <input type="text" [formControl]="form.controls.title" />
+              </label>
+              <label>
+                Publisher
+                <input type="text" [formControl]="form.controls.publisherName" />
+              </label>
+              <label>
+                Expected Copies
+                <input type="number" min="1" [formControl]="form.controls.expectedCopies" />
+              </label>
+              <label>
+                Due Date
+                <input type="date" [formControl]="form.controls.dueDate" />
+              </label>
+              <label>
+                Status
+                <select [formControl]="form.controls.status">
+                  <option value="pending">Pending</option>
+                  <option value="received">Received</option>
+                  <option value="waived">Waived</option>
+                </select>
+              </label>
+              <label>
+                Linked Catalog Resource
+                <select [formControl]="form.controls.linkedResourceId">
+                  <option value="">-- None --</option>
+                  @for (resource of managerData.libraryResources(); track resource.id) {
+                    <option [value]="resource.id">{{ resource.title }}</option>
+                  }
                 </select>
               </label>
               <label class="admin-edit-form-span-2">
@@ -20139,6 +20313,12 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly editingLibrarySubscriptionId = signal<string | null>(null);
   readonly librarySubscriptionFormError = signal('');
 
+  readonly addLegalDepositForm = this.createLegalDepositForm();
+  readonly legalDepositEditForm = this.createLegalDepositForm();
+  readonly showAddLegalDepositModal = signal(false);
+  readonly editingLegalDepositId = signal<string | null>(null);
+  readonly legalDepositFormError = signal('');
+
   readonly libraryCatalogSearchQuery = signal('');
   readonly filteredLibraryCatalog = computed(() => {
     const query = this.libraryCatalogSearchQuery().trim().toLowerCase();
@@ -20162,7 +20342,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // Library's own left-pane sub-navigation — one sub-section's content shown at a time, instead
   // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
   // on one long page.
-  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions'>('catalog');
+  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit'>('catalog');
 
   selectLibrarySubPanel(panel: ReturnType<typeof this.librarySubPanel>) {
     this.librarySubPanel.set(panel);
@@ -23136,6 +23316,132 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     } catch {
       alert(`Failed to remove the "${subscription.title}" subscription. Please check your connection and try again.`);
     }
+  }
+
+  // ── Legal Deposit ──────────────────────────────────────────────────────
+  private createLegalDepositForm(): LegalDepositFormGroup {
+    return new FormGroup<LegalDepositFormControls>({
+      title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      publisherName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      expectedCopies: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
+      dueDate: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      status: new FormControl<LegalDepositStatus>('pending', { nonNullable: true, validators: [Validators.required] }),
+      linkedResourceId: new FormControl('', { nonNullable: true }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLegalDepositInputFromForm(form: LegalDepositFormGroup): LegalDepositInput {
+    const value = form.getRawValue();
+    return {
+      title: value.title,
+      publisherName: value.publisherName,
+      expectedCopies: Number(value.expectedCopies),
+      dueDate: value.dueDate,
+      status: value.status,
+      linkedResourceId: value.linkedResourceId || null,
+      notes: value.notes.trim(),
+    };
+  }
+
+  openAddLegalDepositForm() {
+    this.addLegalDepositForm.reset({
+      title: '', publisherName: '', expectedCopies: 1, dueDate: this.libraryDateString(30), status: 'pending', linkedResourceId: '', notes: '',
+    });
+    this.legalDepositFormError.set('');
+    this.showAddLegalDepositModal.set(true);
+  }
+
+  closeAddLegalDepositForm() {
+    this.showAddLegalDepositModal.set(false);
+  }
+
+  async saveNewLegalDeposit() {
+    if (this.addLegalDepositForm.invalid) {
+      this.addLegalDepositForm.markAllAsTouched();
+      return;
+    }
+
+    this.legalDepositFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLegalDeposit(this.buildLegalDepositInputFromForm(this.addLegalDepositForm)));
+      this.closeAddLegalDepositForm();
+    } catch (error: any) {
+      this.legalDepositFormError.set(error?.error?.message || 'Could not save this deposit record. Please check your connection and try again.');
+    }
+  }
+
+  openLegalDepositEditor(deposit: LegalDepositRecord) {
+    this.legalDepositEditForm.setValue({
+      title: deposit.title,
+      publisherName: deposit.publisherName,
+      expectedCopies: deposit.expectedCopies,
+      dueDate: deposit.dueDate,
+      status: deposit.status,
+      linkedResourceId: deposit.linkedResourceId ?? '',
+      notes: deposit.notes,
+    });
+    this.legalDepositFormError.set('');
+    this.editingLegalDepositId.set(deposit.id);
+  }
+
+  cancelLegalDepositEdit() {
+    this.editingLegalDepositId.set(null);
+  }
+
+  async saveLegalDepositEdit() {
+    const depositId = this.editingLegalDepositId();
+    if (!depositId || this.legalDepositEditForm.invalid) {
+      this.legalDepositEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.legalDepositFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLegalDeposit(depositId, this.buildLegalDepositInputFromForm(this.legalDepositEditForm)));
+      this.cancelLegalDepositEdit();
+    } catch (error: any) {
+      this.legalDepositFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLegalDeposit(deposit: LegalDepositRecord) {
+    const shouldDelete = confirm(`Remove the deposit record for "${deposit.title}"?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLegalDeposit(deposit.id));
+      if (this.editingLegalDepositId() === deposit.id) {
+        this.cancelLegalDepositEdit();
+      }
+    } catch {
+      alert(`Failed to remove the deposit record for "${deposit.title}". Please check your connection and try again.`);
+    }
+  }
+
+  isLegalDepositOverdue(deposit: LegalDepositRecord): boolean {
+    return deposit.status === 'pending' && deposit.dueDate < this.libraryDateString(0);
+  }
+
+  legalDepositStatusLabel(status: LegalDepositStatus): string {
+    switch (status) {
+      case 'received':
+        return 'Received';
+      case 'waived':
+        return 'Waived';
+      default:
+        return 'Pending';
+    }
+  }
+
+  pendingLegalDepositsCount(): number {
+    return this.managerData.legalDeposits().filter((deposit) => deposit.status === 'pending').length;
+  }
+
+  overdueLegalDepositsCount(): number {
+    return this.managerData.legalDeposits().filter((deposit) => this.isLegalDepositOverdue(deposit)).length;
   }
 
   private buildStudentInputFromForm(form: UserFormGroup): EnrollmentStudentInput {

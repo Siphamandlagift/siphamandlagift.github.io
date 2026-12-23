@@ -1309,6 +1309,18 @@ const librarySubscriptionInputSchema = z.object({
   notes: z.string(),
 }).transform((input) => ({ ...input, supplierId: input.supplierId ?? null, budgetId: input.budgetId ?? null }));
 
+// Legal deposit — linkedResourceId is collapsed to an explicit null for the "no catalog entry
+// yet" case, same convention as libraryOrderInputSchema's budgetId above.
+const legalDepositInputSchema = z.object({
+  title: z.string().min(1),
+  publisherName: z.string().min(1),
+  expectedCopies: z.number().int().min(1),
+  dueDate: z.string().min(1),
+  status: z.enum(['pending', 'received', 'waived']),
+  linkedResourceId: z.string().nullable().optional(),
+  notes: z.string(),
+}).transform((input) => ({ ...input, linkedResourceId: input.linkedResourceId ?? null }));
+
 const successionDevelopmentActionSchema = z.object({
   id: z.string().min(1),
   description: z.string(),
@@ -4887,6 +4899,50 @@ app.delete('/api/library/subscriptions/:subscriptionId', requireAdministrator, r
     const deleted = await repository.deleteLibrarySubscription(request.params['subscriptionId'] as string);
     if (!deleted) {
       response.status(404).json({ message: 'Subscription not found.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/legal-deposits', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = legalDepositInputSchema.parse(request.body);
+    const deposit = await repository.createLegalDeposit(body);
+    if (!deposit) {
+      response.status(400).json({ message: 'Title, publisher, due date and a whole number of expected copies (1 or more) are required.' });
+      return;
+    }
+    response.status(201).json(deposit);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/legal-deposits/:depositId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = legalDepositInputSchema.parse(request.body);
+    const deposit = await repository.updateLegalDeposit(request.params['depositId'] as string, body);
+    if (!deposit) {
+      response.status(404).json({ message: 'Legal deposit record not found, or the title/publisher/due date/expected copies fields were incomplete.' });
+      return;
+    }
+    response.json(deposit);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/legal-deposits/:depositId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLegalDeposit(request.params['depositId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Legal deposit record not found.' });
       return;
     }
     response.status(204).end();
