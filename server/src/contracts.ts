@@ -708,6 +708,28 @@ export type LibraryResourceRecord = {
 
 export type LibraryResourceInput = Omit<LibraryResourceRecord, 'id' | 'createdOn'>;
 
+// Digital repository: digitised material (scanned books, archives, PDFs, ...) actually stored in
+// Firebase Storage and referenced here — unlike LibraryResourceRecord.link above, which only ever
+// points at something hosted elsewhere. fileUrl/filePath come from the same chunked upload flow
+// every other large file in this app goes through (see /api/storage/upload-file and
+// uploadFileChunked client-side); filePath is kept for traceability only — deleting an item here
+// never deletes the underlying Storage object, same convention as removeCompanyDocument in
+// platform-repository.ts (metadata only, file left in place). Visible to every role the same way
+// libraryResources is (see LmsBootstrapResponse's own comment) — added by an admin, read-only for
+// everyone else, no separate publish/draft step.
+export type LibraryDigitalRepositoryItemRecord = {
+  id: string;
+  title: string;
+  description: string;
+  fileName: string;
+  fileUrl: string;
+  filePath: string;
+  fileType: string;
+  uploadedOn: string;
+};
+
+export type LibraryDigitalRepositoryItemInput = Omit<LibraryDigitalRepositoryItemRecord, 'id' | 'uploadedOn'>;
+
 export type LibraryCheckoutStatus = 'checked-out' | 'returned';
 
 // One copy of one book, out to one learner. Only ever created against a 'book'-type resource —
@@ -1411,6 +1433,7 @@ export type LmsDataStore = {
   libraryItemCopies: LibraryItemCopyRecord[];
   libraryStockTakes: LibraryStockTakeRecord[];
   libraryStockTakeEntries: LibraryStockTakeEntryRecord[];
+  libraryDigitalRepositoryItems: LibraryDigitalRepositoryItemRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1436,8 +1459,8 @@ export type LmsBootstrapResponse = {
   // repository has no concept of subscription/plan (see the multi-tenant retrofit's licensing
   // design). Optional since this type is also used server-side before that merge happens.
   plan?: SubscriptionPlan;
-  // Same "added by the route handler, not the repository" reasoning as plan above — whether this
-  // company's Super Admin has switched the Library Management add-on on, independent of plan.
+  // Same "added by the route handler, not the repository" reasoning as plan above — true exactly
+  // when this company's plan is 'library' (see SubscriptionPlan's own comment).
   libraryManagementEnabled?: boolean;
   // Readable by every role (unlike libraryCheckouts below, which stays admin-only) — the catalog
   // backs the student-facing search & discovery screen, not just the admin's own management UI.
@@ -1447,6 +1470,10 @@ export type LmsBootstrapResponse = {
   // availability without ever seeing the raw LibraryCheckoutRecord list (which names the
   // borrowing student) — see libraryCheckouts' own admin-only comment below.
   libraryAvailableCopies?: Record<string, number>;
+  // Digital repository: digitised material actually stored in Firebase Storage (not just a link
+  // to something hosted elsewhere, unlike LibraryResourceRecord.link) — readable by every role,
+  // same reasoning as libraryResources above. Added by an admin; no separate publish/draft step.
+  libraryDigitalRepositoryItems?: LibraryDigitalRepositoryItemRecord[];
   students: EnrollmentStudentRecord[];
   // Only the current year's entries — same "fetch a past year on demand" convention as
   // kpiEntriesByStudent below (GET /students/:studentId/idp-entries/:year).

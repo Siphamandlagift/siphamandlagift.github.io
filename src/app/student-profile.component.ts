@@ -1631,6 +1631,26 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
                 <p class="utility-card-copy">Try a different search term, or clear the type/language filters.</p>
               </article>
             </div>
+
+            <div class="section-heading-block library-digital-repository-heading">
+              <p class="eyebrow">Digital Repository</p>
+            </div>
+
+            <div class="library-discovery-results">
+              <article class="utility-card library-discovery-card" *ngFor="let item of managerData.libraryDigitalRepositoryItems()">
+                <div class="library-discovery-card-header">
+                  <span class="utility-card-title">{{ item.title }}</span>
+                </div>
+                <p class="utility-card-copy" *ngIf="item.description">{{ item.description }}</p>
+                <div class="library-discovery-card-footer">
+                  <a [href]="item.fileUrl" target="_blank" rel="noopener noreferrer" class="library-discovery-open-link">Open {{ item.fileName }}</a>
+                </div>
+              </article>
+              <article class="utility-card" *ngIf="!managerData.libraryDigitalRepositoryItems().length">
+                <div class="utility-card-title">No digitised material yet</div>
+                <p class="utility-card-copy">Check back later for digitised books, archives and other material.</p>
+              </article>
+            </div>
           </section>
 
           <student-profile-settings *ngIf="selectedPanel() === 'profile'"></student-profile-settings>
@@ -3546,6 +3566,10 @@ import { LoadingSpinnerComponent } from './loading-spinner.component';
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
       gap: 0.75rem;
+    }
+
+    .library-digital-repository-heading {
+      margin-top: 1.5rem;
     }
 
     .library-discovery-card-header {

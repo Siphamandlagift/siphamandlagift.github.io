@@ -757,6 +757,19 @@ export type LibrarySerialIssueRecord = {
 
 export type LibrarySerialIssueInput = Omit<LibrarySerialIssueRecord, 'id' | 'receivedDate' | 'createdOn'>;
 
+export type LibraryDigitalRepositoryItemRecord = {
+  id: string;
+  title: string;
+  description: string;
+  fileName: string;
+  fileUrl: string;
+  filePath: string;
+  fileType: string;
+  uploadedOn: string;
+};
+
+export type LibraryDigitalRepositoryItemInput = Omit<LibraryDigitalRepositoryItemRecord, 'id' | 'uploadedOn'>;
+
 export type LibraryItemCopyCondition = 'good' | 'damaged' | 'lost' | 'disposed';
 
 export type LibraryItemCopyRecord = {
@@ -1011,6 +1024,10 @@ export class TrainingManagerDataService {
   private readonly libraryItemCopiesSignal = signal<LibraryItemCopyRecord[]>([]);
   private readonly libraryStockTakesSignal = signal<LibraryStockTakeRecord[]>([]);
   private readonly libraryStockTakeEntriesSignal = signal<LibraryStockTakeEntryRecord[]>([]);
+  // Readable by every role (admin, manager, student) — same visibility as libraryResources/
+  // libraryAvailableCopies above, since this backs the student-facing Digital Repository display
+  // too, not just the admin's own management UI.
+  private readonly libraryDigitalRepositoryItemsSignal = signal<LibraryDigitalRepositoryItemRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
 
@@ -1259,6 +1276,7 @@ export class TrainingManagerDataService {
   readonly libraryItemCopies = this.libraryItemCopiesSignal.asReadonly();
   readonly libraryStockTakes = this.libraryStockTakesSignal.asReadonly();
   readonly libraryStockTakeEntries = this.libraryStockTakeEntriesSignal.asReadonly();
+  readonly libraryDigitalRepositoryItems = this.libraryDigitalRepositoryItemsSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
   // but an exact === comparison would silently show zero requests if they ever drift apart
@@ -1759,6 +1777,7 @@ export class TrainingManagerDataService {
         this.libraryItemCopiesSignal.set(bootstrap.libraryItemCopies ?? []);
         this.libraryStockTakesSignal.set(bootstrap.libraryStockTakes ?? []);
         this.libraryStockTakeEntriesSignal.set(bootstrap.libraryStockTakeEntries ?? []);
+        this.libraryDigitalRepositoryItemsSignal.set(bootstrap.libraryDigitalRepositoryItems ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -3994,6 +4013,7 @@ export class TrainingManagerDataService {
           this.libraryItemCopiesSignal.set(bootstrap.libraryItemCopies ?? []);
           this.libraryStockTakesSignal.set(bootstrap.libraryStockTakes ?? []);
           this.libraryStockTakeEntriesSignal.set(bootstrap.libraryStockTakeEntries ?? []);
+          this.libraryDigitalRepositoryItemsSignal.set(bootstrap.libraryDigitalRepositoryItems ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no
@@ -4579,6 +4599,24 @@ export class TrainingManagerDataService {
         }
       }),
       map(() => undefined),
+    );
+  }
+
+  createLibraryDigitalRepositoryItem(input: LibraryDigitalRepositoryItemInput): Observable<LibraryDigitalRepositoryItemRecord> {
+    return this.backend.createLibraryDigitalRepositoryItem(input).pipe(
+      tap((item) => this.libraryDigitalRepositoryItemsSignal.update((items) => [...items, item])),
+    );
+  }
+
+  updateLibraryDigitalRepositoryItem(itemId: string, input: LibraryDigitalRepositoryItemInput): Observable<LibraryDigitalRepositoryItemRecord> {
+    return this.backend.updateLibraryDigitalRepositoryItem(itemId, input).pipe(
+      tap((item) => this.libraryDigitalRepositoryItemsSignal.update((items) => items.map((entry) => (entry.id === item.id ? item : entry)))),
+    );
+  }
+
+  deleteLibraryDigitalRepositoryItem(itemId: string): Observable<void> {
+    return this.backend.deleteLibraryDigitalRepositoryItem(itemId).pipe(
+      tap(() => this.libraryDigitalRepositoryItemsSignal.update((items) => items.filter((entry) => entry.id !== itemId))),
     );
   }
 

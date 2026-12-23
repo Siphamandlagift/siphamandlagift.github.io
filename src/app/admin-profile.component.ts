@@ -66,6 +66,8 @@ import {
   LibraryStockTakeRecord,
   LibraryStockTakeEntryRecord,
   LibraryStockTakeEntryResult,
+  LibraryDigitalRepositoryItemInput,
+  LibraryDigitalRepositoryItemRecord,
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
@@ -629,6 +631,16 @@ type LibrarySerialIssueFormControls = {
 };
 type LibrarySerialIssueFormGroup = FormGroup<LibrarySerialIssueFormControls>;
 
+type LibraryDigitalRepositoryItemFormControls = {
+  title: FormControl<string>;
+  description: FormControl<string>;
+  fileName: FormControl<string>;
+  fileUrl: FormControl<string>;
+  filePath: FormControl<string>;
+  fileType: FormControl<string>;
+};
+type LibraryDigitalRepositoryItemFormGroup = FormGroup<LibraryDigitalRepositoryItemFormControls>;
+
 type LibraryItemCopyFormControls = {
   resourceId: FormControl<string>;
   copyNumber: FormControl<string>;
@@ -924,6 +936,16 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                     </svg>
                   </span>
                   <span>Serials</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'digital-repository'" (click)="selectLibrarySubPanel('digital-repository')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <rect x="4" y="5" width="16" height="14" rx="1.5" stroke="currentColor" stroke-width="1.8"></rect>
+                      <path d="M8 9.5h8M8 13h8M8 16.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                      <path d="M12 2.5v3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                    </svg>
+                  </span>
+                  <span>Digital Repository</span>
                 </button>
               </div>
             }
@@ -7506,6 +7528,61 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 </div>
               </section>
               }
+
+              @if (librarySubPanel() === 'digital-repository') {
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Digital Repository</p>
+                  <span class="admin-chip">{{ managerData.libraryDigitalRepositoryItems().length }} items</span>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLibraryDigitalRepositoryItemForm()">Add Digitised Item</button>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row training-provider-table-head">
+                    <span>Title</span>
+                    <span>Description</span>
+                    <span>File</span>
+                    <span>Uploaded On</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (item of managerData.libraryDigitalRepositoryItems(); track item.id) {
+                    <article class="training-provider-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ item.title[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Title</div>
+                          <div class="training-provider-name">{{ item.title }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Description</div>
+                        <span>{{ item.description || '—' }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">File</div>
+                        <a [href]="item.fileUrl" target="_blank" rel="noopener noreferrer" class="admin-inline-btn">{{ item.fileName }}</a>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Uploaded On</div>
+                        <span>{{ item.uploadedOn }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibraryDigitalRepositoryItemEditor(item)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryDigitalRepositoryItem(item)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No digitised material added yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+              }
             </section>
 
             <library-barcode-scanner
@@ -8062,6 +8139,70 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 Notes
                 <input type="text" [formControl]="form.controls.notes" />
               </label>
+            </ng-template>
+
+            @if (showAddLibraryDigitalRepositoryItemModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibraryDigitalRepositoryItemForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-digital-item-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-digital-item-title">Add Digitised Item</h2>
+                  </div>
+                  @if (libraryDigitalRepositoryItemFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibraryDigitalRepositoryItemForm" (ngSubmit)="saveNewLibraryDigitalRepositoryItem()">
+                    <ng-container [ngTemplateOutlet]="libraryDigitalRepositoryItemFormFields" [ngTemplateOutletContext]="{ form: addLibraryDigitalRepositoryItemForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibraryDigitalRepositoryItemForm.invalid || digitalRepositoryItemUploading()">Save item</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibraryDigitalRepositoryItemForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibraryDigitalRepositoryItemId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibraryDigitalRepositoryItemEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-digital-item-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-digital-item-title">Edit Digitised Item</h2>
+                  </div>
+                  @if (libraryDigitalRepositoryItemFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="libraryDigitalRepositoryItemEditForm" (ngSubmit)="saveLibraryDigitalRepositoryItemEdit()">
+                    <ng-container [ngTemplateOutlet]="libraryDigitalRepositoryItemFormFields" [ngTemplateOutletContext]="{ form: libraryDigitalRepositoryItemEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="libraryDigitalRepositoryItemEditForm.invalid || digitalRepositoryItemUploading()">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryDigitalRepositoryItemEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #libraryDigitalRepositoryItemFormFields let-form="form">
+              <label class="admin-edit-form-span-2">
+                Title
+                <input type="text" [formControl]="form.controls.title" />
+              </label>
+              <label class="admin-edit-form-span-2">
+                Description
+                <input type="text" [formControl]="form.controls.description" />
+              </label>
+              <div class="admin-edit-form-span-2">
+                <span class="admin-field-group-label">File</span>
+                <label class="admin-upload-btn">
+                  <span>{{ form.controls.fileName.value ? 'Replace file' : 'Choose file' }}</span>
+                  <input type="file" (change)="handleDigitalRepositoryItemFileSelected($event, form)" />
+                </label>
+                @if (digitalRepositoryItemUploadProgress() !== null) {
+                  <p class="admin-field-hint">Uploading… {{ digitalRepositoryItemUploadProgress() }}%</p>
+                }
+                @if (form.controls.fileName.value && digitalRepositoryItemUploadProgress() === null) {
+                  <p class="admin-field-hint">Current file: {{ form.controls.fileName.value }}</p>
+                }
+              </div>
             </ng-template>
 
             @if (managingLibraryCopiesFor(); as copiesResource) {
@@ -20921,6 +21062,14 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly editingLibrarySerialIssueId = signal<string | null>(null);
   readonly librarySerialIssueFormError = signal('');
 
+  readonly addLibraryDigitalRepositoryItemForm = this.createLibraryDigitalRepositoryItemForm();
+  readonly libraryDigitalRepositoryItemEditForm = this.createLibraryDigitalRepositoryItemForm();
+  readonly showAddLibraryDigitalRepositoryItemModal = signal(false);
+  readonly editingLibraryDigitalRepositoryItemId = signal<string | null>(null);
+  readonly libraryDigitalRepositoryItemFormError = signal('');
+  readonly digitalRepositoryItemUploading = signal(false);
+  readonly digitalRepositoryItemUploadProgress = signal<number | null>(null);
+
   readonly addLibraryItemCopyForm = this.createLibraryItemCopyForm();
   readonly libraryItemCopyEditForm = this.createLibraryItemCopyForm();
   readonly showAddLibraryItemCopyModal = signal(false);
@@ -20965,7 +21114,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // Library's own left-pane sub-navigation — one sub-section's content shown at a time, instead
   // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
   // on one long page.
-  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials'>('catalog');
+  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository'>('catalog');
 
   selectLibrarySubPanel(panel: ReturnType<typeof this.librarySubPanel>) {
     this.librarySubPanel.set(panel);
@@ -24283,6 +24432,145 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   missingSerialIssuesCount(): number {
     return this.managerData.librarySerialIssues().filter((issue) => this.isSerialIssueMissing(issue)).length;
+  }
+
+  // ── Digital Repository ─────────────────────────────────────────────────
+  private createLibraryDigitalRepositoryItemForm(): LibraryDigitalRepositoryItemFormGroup {
+    return new FormGroup<LibraryDigitalRepositoryItemFormControls>({
+      title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      description: new FormControl('', { nonNullable: true }),
+      fileName: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      fileUrl: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      filePath: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      fileType: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLibraryDigitalRepositoryItemInputFromForm(form: LibraryDigitalRepositoryItemFormGroup): LibraryDigitalRepositoryItemInput {
+    const value = form.getRawValue();
+    return {
+      title: value.title,
+      description: value.description.trim(),
+      fileName: value.fileName,
+      fileUrl: value.fileUrl,
+      filePath: value.filePath,
+      fileType: value.fileType,
+    };
+  }
+
+  openAddLibraryDigitalRepositoryItemForm() {
+    this.addLibraryDigitalRepositoryItemForm.reset({ title: '', description: '', fileName: '', fileUrl: '', filePath: '', fileType: '' });
+    this.libraryDigitalRepositoryItemFormError.set('');
+    this.digitalRepositoryItemUploadProgress.set(null);
+    this.showAddLibraryDigitalRepositoryItemModal.set(true);
+  }
+
+  closeAddLibraryDigitalRepositoryItemForm() {
+    this.showAddLibraryDigitalRepositoryItemModal.set(false);
+  }
+
+  async saveNewLibraryDigitalRepositoryItem() {
+    if (this.addLibraryDigitalRepositoryItemForm.invalid) {
+      this.addLibraryDigitalRepositoryItemForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryDigitalRepositoryItemFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibraryDigitalRepositoryItem(this.buildLibraryDigitalRepositoryItemInputFromForm(this.addLibraryDigitalRepositoryItemForm)));
+      this.closeAddLibraryDigitalRepositoryItemForm();
+    } catch (error: any) {
+      this.libraryDigitalRepositoryItemFormError.set(error?.error?.message || 'Could not save this item. Please check your connection and try again.');
+    }
+  }
+
+  openLibraryDigitalRepositoryItemEditor(item: LibraryDigitalRepositoryItemRecord) {
+    this.libraryDigitalRepositoryItemEditForm.setValue({
+      title: item.title,
+      description: item.description,
+      fileName: item.fileName,
+      fileUrl: item.fileUrl,
+      filePath: item.filePath,
+      fileType: item.fileType,
+    });
+    this.libraryDigitalRepositoryItemFormError.set('');
+    this.digitalRepositoryItemUploadProgress.set(null);
+    this.editingLibraryDigitalRepositoryItemId.set(item.id);
+  }
+
+  cancelLibraryDigitalRepositoryItemEdit() {
+    this.editingLibraryDigitalRepositoryItemId.set(null);
+  }
+
+  async saveLibraryDigitalRepositoryItemEdit() {
+    const itemId = this.editingLibraryDigitalRepositoryItemId();
+    if (!itemId || this.libraryDigitalRepositoryItemEditForm.invalid) {
+      this.libraryDigitalRepositoryItemEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryDigitalRepositoryItemFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibraryDigitalRepositoryItem(itemId, this.buildLibraryDigitalRepositoryItemInputFromForm(this.libraryDigitalRepositoryItemEditForm)));
+      this.cancelLibraryDigitalRepositoryItemEdit();
+    } catch (error: any) {
+      this.libraryDigitalRepositoryItemFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibraryDigitalRepositoryItem(item: LibraryDigitalRepositoryItemRecord) {
+    const shouldDelete = confirm(`Remove "${item.title}" from the digital repository?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryDigitalRepositoryItem(item.id));
+      if (this.editingLibraryDigitalRepositoryItemId() === item.id) {
+        this.cancelLibraryDigitalRepositoryItemEdit();
+      }
+    } catch {
+      alert(`Failed to remove "${item.title}". Please check your connection and try again.`);
+    }
+  }
+
+  handleDigitalRepositoryItemFileSelected(event: Event, form: LibraryDigitalRepositoryItemFormGroup) {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0] ?? null;
+    if (!file) {
+      return;
+    }
+
+    this.libraryDigitalRepositoryItemFormError.set('');
+    this.digitalRepositoryItemUploading.set(true);
+    this.digitalRepositoryItemUploadProgress.set(0);
+
+    this.backend.uploadFileChunked(file, 'digital-repository').subscribe({
+      next: (uploadEvent) => {
+        if (uploadEvent.type === 'progress') {
+          this.digitalRepositoryItemUploadProgress.set(uploadEvent.percent);
+          return;
+        }
+
+        form.patchValue({
+          fileName: file.name,
+          fileUrl: uploadEvent.url,
+          filePath: uploadEvent.path,
+          fileType: file.type,
+        });
+        this.digitalRepositoryItemUploading.set(false);
+        this.digitalRepositoryItemUploadProgress.set(null);
+      },
+      error: () => {
+        this.digitalRepositoryItemUploading.set(false);
+        this.digitalRepositoryItemUploadProgress.set(null);
+        this.libraryDigitalRepositoryItemFormError.set(`Failed to upload "${file.name}". Please check your connection and try again.`);
+      },
+    });
+
+    if (input) {
+      input.value = '';
+    }
   }
 
   // ── Catalog: item copies (location/condition) ─────────────────────────

@@ -106,6 +106,8 @@ import {
   LibraryStockTakeRecord,
   LibraryStockTakeEntryRecord,
   LibraryStockTakeEntryResult,
+  LibraryDigitalRepositoryItemInput,
+  LibraryDigitalRepositoryItemRecord,
 } from './contracts.js';
 
 const configuredDataDirectory = process.env['LMS_DATA_DIRECTORY']?.trim();
@@ -155,6 +157,7 @@ export const firestoreCollectionNames = [
   'libraryItemCopies',
   'libraryStockTakes',
   'libraryStockTakeEntries',
+  'libraryDigitalRepositoryItems',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -1481,6 +1484,7 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryItemCopies: data.libraryItemCopies ?? defaults.libraryItemCopies,
     libraryStockTakes: data.libraryStockTakes ?? defaults.libraryStockTakes,
     libraryStockTakeEntries: data.libraryStockTakeEntries ?? defaults.libraryStockTakeEntries,
+    libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems ?? defaults.libraryDigitalRepositoryItems,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1722,6 +1726,7 @@ export class LmsRepository {
         // search & discovery screen, not just the admin's own catalog management UI.
         libraryResources: data.libraryResources,
         libraryAvailableCopies,
+        libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems,
         // Administrator only — the raw checkout record names the borrowing student, which is an
         // admin management concern, not something to hand to a training manager (there's no
         // separate "librarian" role in v1).
@@ -1806,6 +1811,7 @@ export class LmsRepository {
       // admin-only and is simply never part of this branch's return shape.
       libraryResources: data.libraryResources,
       libraryAvailableCopies,
+      libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems,
     };
   }
 
@@ -5592,6 +5598,75 @@ export class LmsRepository {
     return { status: 'updated', entry: updatedEntry, updatedCopy };
   }
 
+  async createLibraryDigitalRepositoryItem(input: LibraryDigitalRepositoryItemInput) {
+    const title = input.title.trim();
+    const fileName = input.fileName.trim();
+    const fileUrl = input.fileUrl.trim();
+    const filePath = input.filePath.trim();
+    if (!title || !fileName || !fileUrl || !filePath) {
+      return null;
+    }
+
+    const data = await this.read();
+    const item: LibraryDigitalRepositoryItemRecord = {
+      id: `library-digital-item-${Date.now()}`,
+      title,
+      description: input.description.trim(),
+      fileName,
+      fileUrl,
+      filePath,
+      fileType: input.fileType.trim(),
+      uploadedOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryDigitalRepositoryItems.push(item);
+    await this.write(data);
+    return item;
+  }
+
+  async updateLibraryDigitalRepositoryItem(itemId: string, input: LibraryDigitalRepositoryItemInput) {
+    const title = input.title.trim();
+    const fileName = input.fileName.trim();
+    const fileUrl = input.fileUrl.trim();
+    const filePath = input.filePath.trim();
+    if (!title || !fileName || !fileUrl || !filePath) {
+      return null;
+    }
+
+    const data = await this.read();
+    const itemIndex = data.libraryDigitalRepositoryItems.findIndex((entry) => entry.id === itemId);
+    if (itemIndex === -1) {
+      return null;
+    }
+
+    const updatedItem: LibraryDigitalRepositoryItemRecord = {
+      ...data.libraryDigitalRepositoryItems[itemIndex],
+      title,
+      description: input.description.trim(),
+      fileName,
+      fileUrl,
+      filePath,
+      fileType: input.fileType.trim(),
+    };
+
+    data.libraryDigitalRepositoryItems[itemIndex] = updatedItem;
+    await this.write(data);
+    return updatedItem;
+  }
+
+  // Metadata only — the underlying Storage object is left in place, same convention as
+  // removeCompanyDocument in platform-repository.ts.
+  async deleteLibraryDigitalRepositoryItem(itemId: string) {
+    const data = await this.read();
+    if (!data.libraryDigitalRepositoryItems.some((entry) => entry.id === itemId)) {
+      return false;
+    }
+
+    data.libraryDigitalRepositoryItems = data.libraryDigitalRepositoryItems.filter((entry) => entry.id !== itemId);
+    await this.write(data);
+    return true;
+  }
+
   protected formatDisplayDate(date: Date) {
     return new Intl.DateTimeFormat('en-ZA', {
       day: '2-digit',
@@ -5723,6 +5798,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryItemCopies,
       libraryStockTakes,
       libraryStockTakeEntries,
+      libraryDigitalRepositoryItems,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -5754,6 +5830,7 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryItemCopies'),
       this.readCollection('libraryStockTakes'),
       this.readCollection('libraryStockTakeEntries'),
+      this.readCollection('libraryDigitalRepositoryItems'),
     ]);
 
     const hasStoredCollections = [
@@ -5786,6 +5863,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryItemCopies,
       libraryStockTakes,
       libraryStockTakeEntries,
+      libraryDigitalRepositoryItems,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -5830,6 +5908,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryItemCopies,
       libraryStockTakes,
       libraryStockTakeEntries,
+      libraryDigitalRepositoryItems,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,

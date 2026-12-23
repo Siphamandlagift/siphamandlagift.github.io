@@ -64,6 +64,8 @@ import type {
   LibraryStockTakeRecord,
   LibraryStockTakeEntryResult,
   LibraryStockTakeEntryRecord,
+  LibraryDigitalRepositoryItemInput,
+  LibraryDigitalRepositoryItemRecord,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -132,6 +134,10 @@ export type LmsBootstrapResponse = {
   // resourceId -> copies still available right now, for every 'book'-type resource. Also
   // readable by every role, unlike libraryCheckouts below (see its own comment).
   libraryAvailableCopies?: Record<string, number>;
+  // Digital repository: digitised material actually stored in Firebase Storage. Readable by
+  // every role, same as libraryResources above — backs the student-facing display, not just the
+  // admin's own management UI.
+  libraryDigitalRepositoryItems?: LibraryDigitalRepositoryItemRecord[];
   // Administrator only — empty/absent for a training manager or student (see getBootstrap
   // server-side and LmsBootstrapResponse's own comment in contracts.ts): the raw checkout record
   // names the borrowing student.
@@ -938,6 +944,18 @@ export class LmsBackendService {
 
   updateLibraryStockTakeEntryResult(entryId: string, result: LibraryStockTakeEntryResult): Observable<{ entry: LibraryStockTakeEntryRecord; updatedCopy: LibraryItemCopyRecord | null }> {
     return this.http.put<{ entry: LibraryStockTakeEntryRecord; updatedCopy: LibraryItemCopyRecord | null }>(`${this.config.baseUrl}/library/stock-take-entries/${entryId}`, { result });
+  }
+
+  createLibraryDigitalRepositoryItem(input: LibraryDigitalRepositoryItemInput): Observable<LibraryDigitalRepositoryItemRecord> {
+    return this.http.post<LibraryDigitalRepositoryItemRecord>(`${this.config.baseUrl}/library/digital-repository`, input);
+  }
+
+  updateLibraryDigitalRepositoryItem(itemId: string, input: LibraryDigitalRepositoryItemInput): Observable<LibraryDigitalRepositoryItemRecord> {
+    return this.http.put<LibraryDigitalRepositoryItemRecord>(`${this.config.baseUrl}/library/digital-repository/${itemId}`, input);
+  }
+
+  deleteLibraryDigitalRepositoryItem(itemId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/digital-repository/${itemId}`);
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {

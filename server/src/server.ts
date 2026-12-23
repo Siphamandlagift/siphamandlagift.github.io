@@ -1355,6 +1355,15 @@ const libraryStockTakeEntryResultSchema = z.object({
   result: z.enum(['pending', 'found', 'not-found']),
 });
 
+const libraryDigitalRepositoryItemInputSchema = z.object({
+  title: z.string().min(1),
+  description: z.string(),
+  fileName: z.string().min(1),
+  fileUrl: z.string().min(1),
+  filePath: z.string().min(1),
+  fileType: z.string(),
+});
+
 const successionDevelopmentActionSchema = z.object({
   id: z.string().min(1),
   description: z.string(),
@@ -5187,6 +5196,50 @@ app.put('/api/library/stock-take-entries/:entryId', requireAdministrator, requir
       return;
     }
     response.json({ entry: result.entry, updatedCopy: result.updatedCopy });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/digital-repository', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryDigitalRepositoryItemInputSchema.parse(request.body);
+    const item = await repository.createLibraryDigitalRepositoryItem(body);
+    if (!item) {
+      response.status(400).json({ message: 'A title and an uploaded file are required.' });
+      return;
+    }
+    response.status(201).json(item);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/digital-repository/:itemId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryDigitalRepositoryItemInputSchema.parse(request.body);
+    const item = await repository.updateLibraryDigitalRepositoryItem(request.params['itemId'] as string, body);
+    if (!item) {
+      response.status(404).json({ message: 'Digital repository item not found, or the title/file fields were incomplete.' });
+      return;
+    }
+    response.json(item);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/digital-repository/:itemId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLibraryDigitalRepositoryItem(request.params['itemId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Digital repository item not found.' });
+      return;
+    }
+    response.status(204).end();
   } catch (error) {
     next(error);
   }
