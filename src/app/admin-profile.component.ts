@@ -792,6 +792,65 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
               </span>
               <span class="admin-nav-label">{{ item.label }}</span>
             </button>
+            @if (item.value === 'library' && selectedPanel() === 'library' && !adminSidebarCollapsed()) {
+              <div class="admin-nav-subnav">
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'catalog'" (click)="selectLibrarySubPanel('catalog')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M4 5.5c2.2-1 4.6-1 6.8 0v13c-2.2-1-4.6-1-6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <path d="M20 5.5c-2.2-1-4.6-1-6.8 0v13c2.2-1 4.6-1 6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                    </svg>
+                  </span>
+                  <span>Catalog</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'checkout'" (click)="selectLibrarySubPanel('checkout')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-11Z" stroke="currentColor" stroke-width="1.8"></path>
+                      <path d="M8 10.5h8M8 14h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                    </svg>
+                  </span>
+                  <span>Checkout &amp; Returns</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'holds'" (click)="selectLibrarySubPanel('holds')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M12 7v5l3.2 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+                      <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.8"></circle>
+                    </svg>
+                  </span>
+                  <span>Holds</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'borrower-lookup'" (click)="selectLibrarySubPanel('borrower-lookup')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <circle cx="12" cy="8.5" r="3.2" stroke="currentColor" stroke-width="1.8"></circle>
+                      <path d="M5.5 19a6.5 6.5 0 0 1 13 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                    </svg>
+                  </span>
+                  <span>Borrower Lookup</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'interlibrary'" (click)="selectLibrarySubPanel('interlibrary')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <circle cx="8" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"></circle>
+                      <circle cx="16" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"></circle>
+                    </svg>
+                  </span>
+                  <span>Interlibrary Loans</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'acquisitions'" (click)="selectLibrarySubPanel('acquisitions')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M4 10 12 4l8 6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <path d="M5.5 10v9h13v-9" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <path d="M10 19v-5h4v5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                    </svg>
+                  </span>
+                  <span>Acquisitions</span>
+                </button>
+              </div>
+            }
           </ng-container>
 
           <button type="button" class="logout" aria-label="Log out" (click)="logout()">
@@ -6360,66 +6419,6 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 <p class="eyebrow">Library</p>
               </div>
 
-              <div class="library-subnav-layout">
-                <nav class="library-subnav" aria-label="Library sections">
-                  <button type="button" class="library-subnav-item" [class.library-subnav-item-active]="librarySubPanel() === 'catalog'" (click)="selectLibrarySubPanel('catalog')">
-                    <span class="library-subnav-icon" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                        <path d="M4 5.5c2.2-1 4.6-1 6.8 0v13c-2.2-1-4.6-1-6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                        <path d="M20 5.5c-2.2-1-4.6-1-6.8 0v13c2.2-1 4.6-1 6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                      </svg>
-                    </span>
-                    <span>Catalog</span>
-                  </button>
-                  <button type="button" class="library-subnav-item" [class.library-subnav-item-active]="librarySubPanel() === 'checkout'" (click)="selectLibrarySubPanel('checkout')">
-                    <span class="library-subnav-icon" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                        <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-11Z" stroke="currentColor" stroke-width="1.8"></path>
-                        <path d="M8 10.5h8M8 14h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
-                      </svg>
-                    </span>
-                    <span>Checkout &amp; Returns</span>
-                  </button>
-                  <button type="button" class="library-subnav-item" [class.library-subnav-item-active]="librarySubPanel() === 'holds'" (click)="selectLibrarySubPanel('holds')">
-                    <span class="library-subnav-icon" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                        <path d="M12 7v5l3.2 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
-                        <circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="1.8"></circle>
-                      </svg>
-                    </span>
-                    <span>Holds</span>
-                  </button>
-                  <button type="button" class="library-subnav-item" [class.library-subnav-item-active]="librarySubPanel() === 'borrower-lookup'" (click)="selectLibrarySubPanel('borrower-lookup')">
-                    <span class="library-subnav-icon" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                        <circle cx="12" cy="8.5" r="3.2" stroke="currentColor" stroke-width="1.8"></circle>
-                        <path d="M5.5 19a6.5 6.5 0 0 1 13 0" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
-                      </svg>
-                    </span>
-                    <span>Borrower Lookup</span>
-                  </button>
-                  <button type="button" class="library-subnav-item" [class.library-subnav-item-active]="librarySubPanel() === 'interlibrary'" (click)="selectLibrarySubPanel('interlibrary')">
-                    <span class="library-subnav-icon" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                        <circle cx="8" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"></circle>
-                        <circle cx="16" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"></circle>
-                      </svg>
-                    </span>
-                    <span>Interlibrary Loans</span>
-                  </button>
-                  <button type="button" class="library-subnav-item" [class.library-subnav-item-active]="librarySubPanel() === 'acquisitions'" (click)="selectLibrarySubPanel('acquisitions')">
-                    <span class="library-subnav-icon" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                        <path d="M4 10 12 4l8 6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                        <path d="M5.5 10v9h13v-9" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                        <path d="M10 19v-5h4v5" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                      </svg>
-                    </span>
-                    <span>Acquisitions</span>
-                  </button>
-                </nav>
-
-                <div class="library-subnav-content">
               @if (librarySubPanel() === 'catalog') {
               <section class="admin-section-card">
                 <div class="admin-toolbar">
@@ -7151,8 +7150,6 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 </div>
               </section>
               }
-                </div>
-              </div>
             </section>
 
             <library-barcode-scanner
@@ -12660,73 +12657,48 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
       grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.1fr);
     }
 
-    .library-subnav-layout {
+    .admin-nav-subnav {
       display: grid;
-      grid-template-columns: 13rem 1fr;
-      gap: 1.25rem;
-      align-items: start;
+      gap: calc(0.2rem * var(--ui-scale));
+      margin: calc(0.15rem * var(--ui-scale)) 0 calc(0.3rem * var(--ui-scale));
+      padding-left: calc(1.4rem * var(--ui-scale));
+      border-left: 2px solid rgba(255, 255, 255, 0.12);
+      margin-left: calc(1.25rem * var(--ui-scale));
     }
 
-    .library-subnav {
-      display: grid;
-      gap: 0.3rem;
-      position: sticky;
-      top: 1rem;
-      padding: 0.6rem;
-      border-radius: 14px;
-      background: #f8fafc;
-      border: 1px solid rgba(148, 163, 184, 0.25);
-    }
-
-    .library-subnav-item {
+    .admin-nav-subitem {
       display: flex;
       align-items: center;
-      gap: 0.6rem;
-      padding: 0.6rem 0.7rem;
+      gap: calc(0.5rem * var(--ui-scale));
       border: none;
-      border-radius: 10px;
+      border-radius: calc(8px * var(--ui-scale));
+      padding: calc(0.4rem * var(--ui-scale)) calc(0.6rem * var(--ui-scale));
       background: transparent;
-      color: #334155;
-      font: inherit;
-      font-size: 0.85rem;
-      font-weight: 600;
+      color: rgba(255, 255, 255, 0.6);
       text-align: left;
+      font: inherit;
+      font-size: calc(0.8rem * var(--ui-scale));
+      font-weight: 600;
       cursor: pointer;
       transition: background 0.15s ease, color 0.15s ease;
     }
 
-    .library-subnav-item:hover {
-      background: rgba(56, 189, 248, 0.1);
+    .admin-nav-subitem:hover,
+    .admin-nav-subitem:focus-visible {
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      outline: none;
     }
 
-    .library-subnav-item-active {
-      background: var(--admin-primary, #0f4c81);
+    .admin-nav-subitem.active {
+      background: rgba(255, 255, 255, 0.16);
       color: #fff;
     }
 
-    .library-subnav-icon {
+    .admin-nav-subicon {
       display: inline-flex;
       flex-shrink: 0;
       color: inherit;
-    }
-
-    .library-subnav-content {
-      display: grid;
-      gap: 1.1rem;
-      min-width: 0;
-    }
-
-    @media (max-width: 860px) {
-      .library-subnav-layout {
-        grid-template-columns: 1fr;
-      }
-
-      .library-subnav {
-        position: static;
-        grid-auto-flow: column;
-        grid-auto-columns: max-content;
-        overflow-x: auto;
-      }
     }
 
     .library-resource-row {
