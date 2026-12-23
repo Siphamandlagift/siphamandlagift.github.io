@@ -794,7 +794,7 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
           </div>
 
           <ng-container *ngFor="let item of navItems()">
-            <button type="button" [class.active]="selectedPanel() === item.value" [attr.aria-label]="item.label" (click)="selectPanel(item.value)">
+            <button type="button" [class.active]="selectedPanel() === item.value" [attr.aria-label]="item.label" (click)="item.value === 'library' ? toggleLibraryNav() : selectPanel(item.value)">
               <span class="admin-nav-icon" aria-hidden="true">
                 @switch (item.value) {
                   @case ('dashboard') {
@@ -862,8 +862,13 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 }
               </span>
               <span class="admin-nav-label">{{ item.label }}</span>
+              @if (item.value === 'library') {
+                <svg class="admin-nav-expand-caret" [class.admin-nav-expand-caret-open]="selectedPanel() === 'library' && libraryNavExpanded()" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              }
             </button>
-            @if (item.value === 'library' && selectedPanel() === 'library' && !adminSidebarCollapsed()) {
+            @if (item.value === 'library' && selectedPanel() === 'library' && !adminSidebarCollapsed() && libraryNavExpanded()) {
               <div class="admin-nav-subnav">
                 <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'catalog'" (click)="selectLibrarySubPanel('catalog')">
                   <span class="admin-nav-subicon" aria-hidden="true">
@@ -11320,6 +11325,18 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
       min-width: 0;
     }
 
+    .admin-nav-expand-caret {
+      flex-shrink: 0;
+      margin-left: auto;
+      color: rgba(255, 255, 255, 0.6);
+      transform: rotate(-90deg);
+      transition: transform 0.15s ease;
+    }
+
+    .admin-nav-expand-caret-open {
+      transform: rotate(0deg);
+    }
+
     .admin-sidebar button:not(.admin-sidebar-toggle):hover,
     .admin-sidebar button:not(.admin-sidebar-toggle):focus-visible {
       background: rgba(255, 255, 255, 0.07);
@@ -11372,6 +11389,10 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
     }
 
     .admin-sidebar-collapsed .admin-nav-label {
+      display: none;
+    }
+
+    .admin-sidebar-collapsed .admin-nav-expand-caret {
       display: none;
     }
 
@@ -14019,6 +14040,10 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
       .admin-sidebar-collapsed .admin-nav-label {
         display: inline;
+      }
+
+      .admin-sidebar-collapsed .admin-nav-expand-caret {
+        display: inline-flex;
       }
 
       .admin-user-table,
@@ -21125,9 +21150,22 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
   // on one long page.
   readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository'>('catalog');
+  // Whether the Library sidebar item's nested sub-nav dropdown is shown — separate from
+  // selectedPanel so the dropdown can be collapsed without navigating away from the Library
+  // content itself (see toggleLibraryNav).
+  readonly libraryNavExpanded = signal(false);
 
   selectLibrarySubPanel(panel: ReturnType<typeof this.librarySubPanel>) {
     this.librarySubPanel.set(panel);
+  }
+
+  toggleLibraryNav() {
+    if (this.selectedPanel() === 'library') {
+      this.libraryNavExpanded.update((expanded) => !expanded);
+    } else {
+      this.selectPanel('library');
+      this.libraryNavExpanded.set(true);
+    }
   }
 
   private welcomeBannerExitTimer: ReturnType<typeof setTimeout> | null = null;
