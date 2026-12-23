@@ -58,6 +58,12 @@ import type {
   LibrarySerialRecord,
   LibrarySerialIssueInput,
   LibrarySerialIssueRecord,
+  LibraryItemCopyInput,
+  LibraryItemCopyRecord,
+  LibraryStockTakeInput,
+  LibraryStockTakeRecord,
+  LibraryStockTakeEntryResult,
+  LibraryStockTakeEntryRecord,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -138,6 +144,9 @@ export type LmsBootstrapResponse = {
   legalDeposits?: LegalDepositRecord[];
   librarySerials?: LibrarySerialRecord[];
   librarySerialIssues?: LibrarySerialIssueRecord[];
+  libraryItemCopies?: LibraryItemCopyRecord[];
+  libraryStockTakes?: LibraryStockTakeRecord[];
+  libraryStockTakeEntries?: LibraryStockTakeEntryRecord[];
   // Added by the server's /api/bootstrap route handler — see plan-features.ts's own comment on
   // `plan` above; this flag is independent of plan (it's a separate add-on toggle).
   libraryManagementEnabled?: boolean;
@@ -899,6 +908,34 @@ export class LmsBackendService {
 
   deleteLibrarySerialIssue(issueId: string): Observable<void> {
     return this.http.delete<void>(`${this.config.baseUrl}/library/serial-issues/${issueId}`);
+  }
+
+  createLibraryItemCopy(input: LibraryItemCopyInput): Observable<LibraryItemCopyRecord> {
+    return this.http.post<LibraryItemCopyRecord>(`${this.config.baseUrl}/library/item-copies`, input);
+  }
+
+  updateLibraryItemCopy(copyId: string, input: LibraryItemCopyInput): Observable<LibraryItemCopyRecord> {
+    return this.http.put<LibraryItemCopyRecord>(`${this.config.baseUrl}/library/item-copies/${copyId}`, input);
+  }
+
+  deleteLibraryItemCopy(copyId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/item-copies/${copyId}`);
+  }
+
+  createLibraryStockTake(input: LibraryStockTakeInput): Observable<{ stockTake: LibraryStockTakeRecord; entries: LibraryStockTakeEntryRecord[] }> {
+    return this.http.post<{ stockTake: LibraryStockTakeRecord; entries: LibraryStockTakeEntryRecord[] }>(`${this.config.baseUrl}/library/stock-takes`, input);
+  }
+
+  completeLibraryStockTake(stockTakeId: string): Observable<void> {
+    return this.http.put<void>(`${this.config.baseUrl}/library/stock-takes/${stockTakeId}/complete`, {});
+  }
+
+  deleteLibraryStockTake(stockTakeId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/stock-takes/${stockTakeId}`);
+  }
+
+  updateLibraryStockTakeEntryResult(entryId: string, result: LibraryStockTakeEntryResult): Observable<{ entry: LibraryStockTakeEntryRecord; updatedCopy: LibraryItemCopyRecord | null }> {
+    return this.http.put<{ entry: LibraryStockTakeEntryRecord; updatedCopy: LibraryItemCopyRecord | null }>(`${this.config.baseUrl}/library/stock-take-entries/${entryId}`, { result });
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {

@@ -60,6 +60,12 @@ import {
   LibrarySerialIssueInput,
   LibrarySerialIssueRecord,
   LibrarySerialIssueStatus,
+  LibraryItemCopyInput,
+  LibraryItemCopyRecord,
+  LibraryItemCopyCondition,
+  LibraryStockTakeRecord,
+  LibraryStockTakeEntryRecord,
+  LibraryStockTakeEntryResult,
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
@@ -622,6 +628,21 @@ type LibrarySerialIssueFormControls = {
   notes: FormControl<string>;
 };
 type LibrarySerialIssueFormGroup = FormGroup<LibrarySerialIssueFormControls>;
+
+type LibraryItemCopyFormControls = {
+  resourceId: FormControl<string>;
+  copyNumber: FormControl<string>;
+  location: FormControl<string>;
+  condition: FormControl<LibraryItemCopyCondition>;
+  notes: FormControl<string>;
+};
+type LibraryItemCopyFormGroup = FormGroup<LibraryItemCopyFormControls>;
+
+type LibraryStockTakeFormControls = {
+  label: FormControl<string>;
+  notes: FormControl<string>;
+};
+type LibraryStockTakeFormGroup = FormGroup<LibraryStockTakeFormControls>;
 
 /** Best-effort "First Last" display name derived from the logged-in username/email,
  *  used when there's no richer profile name available for this account yet. */
@@ -6570,6 +6591,9 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                       <div class="training-provider-cell training-provider-actions-cell">
                         <div class="admin-user-field-label">Actions</div>
                         <div class="admin-user-actions">
+                          @if (resource.type === 'book') {
+                            <button type="button" class="admin-inline-btn" (click)="openLibraryItemCopiesModal(resource)">Copies</button>
+                          }
                           <button type="button" class="admin-inline-btn" (click)="openLibraryResourceEditor(resource)">Edit</button>
                           <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryResource(resource)">Delete</button>
                         </div>
@@ -6583,6 +6607,60 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                         No resources added yet. Click "Add Resource" to create your first catalog entry.
                       }
                     </div>
+                  }
+                  </div>
+                </div>
+              </section>
+
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Stock Takes</p>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLibraryStockTakeForm()">Start Stock Take</button>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row training-provider-table-head">
+                    <span>Label</span>
+                    <span>Started</span>
+                    <span>Status</span>
+                    <span>Progress</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (stockTake of managerData.libraryStockTakes(); track stockTake.id) {
+                    <article class="training-provider-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ stockTake.label[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Label</div>
+                          <div class="training-provider-name">{{ stockTake.label }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Started</div>
+                        <span>{{ stockTake.startedOn | slice:0:10 }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Status</div>
+                        <span class="provider-status-pill" [class.provider-status-pill-active]="stockTake.status === 'completed'" [class.provider-status-pill-pending]="stockTake.status === 'in-progress'">
+                          {{ stockTake.status === 'completed' ? 'Completed' : 'In Progress' }}
+                        </span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Progress</div>
+                        <span>{{ libraryStockTakeFoundCount(stockTake) }} found, {{ libraryStockTakeNotFoundCount(stockTake) }} missing, {{ libraryStockTakePendingCount(stockTake) }} pending</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibraryStockTakeDetail(stockTake)">{{ stockTake.status === 'completed' ? 'View' : 'Check Off' }}</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryStockTake(stockTake)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No stock takes started yet.</div>
                   }
                   </div>
                 </div>
@@ -7985,6 +8063,231 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 <input type="text" [formControl]="form.controls.notes" />
               </label>
             </ng-template>
+
+            @if (managingLibraryCopiesFor(); as copiesResource) {
+              <div class="admin-modal-backdrop" (click)="closeLibraryItemCopiesModal()">
+                <section class="admin-modal admin-copies-modal" role="dialog" aria-modal="true" aria-labelledby="admin-copies-modal-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-copies-modal-title">{{ copiesResource.title }} — Copies</h2>
+                    <button type="button" class="admin-secondary-btn" (click)="openAddLibraryItemCopyForm(copiesResource)">Add Copy</button>
+                  </div>
+
+                  <div class="training-provider-table-wrap">
+                    <div class="training-provider-row training-provider-table-head">
+                      <span>Copy #</span>
+                      <span>Location</span>
+                      <span>Condition</span>
+                      <span>Actions</span>
+                    </div>
+
+                    <div class="training-provider-list">
+                    @for (copy of libraryItemCopiesFor(copiesResource.id); track copy.id) {
+                      <article class="training-provider-row">
+                        <div class="training-provider-cell training-provider-primary">
+                          <span class="training-provider-avatar" aria-hidden="true">{{ copy.copyNumber[0] }}</span>
+                          <div>
+                            <div class="admin-user-field-label">Copy #</div>
+                            <div class="training-provider-name">{{ copy.copyNumber }}</div>
+                          </div>
+                        </div>
+                        <div class="training-provider-cell">
+                          <div class="admin-user-field-label">Location</div>
+                          <span>{{ copy.location || '—' }}</span>
+                        </div>
+                        <div class="training-provider-cell">
+                          <div class="admin-user-field-label">Condition</div>
+                          <span class="provider-status-pill"
+                            [class.provider-status-pill-active]="copy.condition === 'good'"
+                            [class.provider-status-pill-pending]="copy.condition === 'damaged'"
+                            [class.provider-status-pill-expired]="copy.condition === 'lost' || copy.condition === 'disposed'">
+                            {{ libraryItemCopyConditionLabel(copy.condition) }}
+                          </span>
+                        </div>
+                        <div class="training-provider-cell training-provider-actions-cell">
+                          <div class="admin-user-field-label">Actions</div>
+                          <div class="admin-user-actions">
+                            <button type="button" class="admin-inline-btn" (click)="openLibraryItemCopyEditor(copy)">Edit</button>
+                            <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryItemCopy(copy)">Delete</button>
+                          </div>
+                        </div>
+                      </article>
+                    } @empty {
+                      <div class="admin-empty-state">No copies registered yet.</div>
+                    }
+                    </div>
+                  </div>
+
+                  <div class="admin-form-actions">
+                    <button type="button" class="admin-secondary-btn" (click)="closeLibraryItemCopiesModal()">Close</button>
+                  </div>
+                </section>
+              </div>
+            }
+
+            @if (showAddLibraryItemCopyModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibraryItemCopyForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-copy-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-library-copy-title">Add Copy</h2>
+                  </div>
+                  @if (libraryItemCopyFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibraryItemCopyForm" (ngSubmit)="saveNewLibraryItemCopy()">
+                    <ng-container [ngTemplateOutlet]="libraryItemCopyFormFields" [ngTemplateOutletContext]="{ form: addLibraryItemCopyForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibraryItemCopyForm.invalid">Save copy</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibraryItemCopyForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibraryItemCopyId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibraryItemCopyEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-copy-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-copy-title">Edit Copy</h2>
+                  </div>
+                  @if (libraryItemCopyFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="libraryItemCopyEditForm" (ngSubmit)="saveLibraryItemCopyEdit()">
+                    <ng-container [ngTemplateOutlet]="libraryItemCopyFormFields" [ngTemplateOutletContext]="{ form: libraryItemCopyEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="libraryItemCopyEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryItemCopyEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #libraryItemCopyFormFields let-form="form">
+              <label>
+                Copy Number
+                <input type="text" [formControl]="form.controls.copyNumber" placeholder="e.g. 1, A, an accession number" />
+              </label>
+              <label>
+                Location
+                <input type="text" [formControl]="form.controls.location" placeholder="e.g. Shelf A3, Main Office" />
+              </label>
+              <label>
+                Condition
+                <select [formControl]="form.controls.condition">
+                  <option value="good">Good</option>
+                  <option value="damaged">Damaged</option>
+                  <option value="lost">Lost</option>
+                  <option value="disposed">Disposed</option>
+                </select>
+              </label>
+              <label class="admin-edit-form-span-2">
+                Notes
+                <input type="text" [formControl]="form.controls.notes" />
+              </label>
+            </ng-template>
+
+            @if (showAddLibraryStockTakeModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibraryStockTakeForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-stock-take-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-stock-take-title">Start Stock Take</h2>
+                  </div>
+                  @if (libraryStockTakeFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibraryStockTakeForm" (ngSubmit)="saveNewLibraryStockTake()">
+                    <label class="admin-edit-form-span-2">
+                      Label
+                      <input type="text" [formControl]="addLibraryStockTakeForm.controls.label" placeholder="e.g. Q1 2026 Annual Stock Take" />
+                    </label>
+                    <label class="admin-edit-form-span-2">
+                      Notes
+                      <input type="text" [formControl]="addLibraryStockTakeForm.controls.notes" />
+                    </label>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibraryStockTakeForm.invalid">Start</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibraryStockTakeForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (viewingLibraryStockTake(); as stockTake) {
+              <div class="admin-modal-backdrop" (click)="closeLibraryStockTakeDetail()">
+                <section class="admin-modal admin-stock-take-modal" role="dialog" aria-modal="true" aria-labelledby="admin-stock-take-detail-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-stock-take-detail-title">{{ stockTake.label }}</h2>
+                    <span>{{ stockTake.status === 'completed' ? 'Completed' : 'In Progress' }}</span>
+                  </div>
+
+                  @if (libraryStockTakeDetailError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+
+                  <div class="training-provider-table-wrap">
+                    <div class="training-provider-row training-provider-table-head">
+                      <span>Book</span>
+                      <span>Copy</span>
+                      <span>Location</span>
+                      <span>Result</span>
+                      <span>Actions</span>
+                    </div>
+
+                    <div class="training-provider-list">
+                    @for (entry of libraryStockTakeEntriesFor(stockTake.id); track entry.id) {
+                      <article class="training-provider-row">
+                        <div class="training-provider-cell training-provider-primary">
+                          <span class="training-provider-avatar" aria-hidden="true">{{ libraryCopyBookTitle(entry.copyId)[0] }}</span>
+                          <div>
+                            <div class="admin-user-field-label">Book</div>
+                            <div class="training-provider-name">{{ libraryCopyBookTitle(entry.copyId) }}</div>
+                          </div>
+                        </div>
+                        <div class="training-provider-cell">
+                          <div class="admin-user-field-label">Copy</div>
+                          <span>{{ libraryCopyNumber(entry.copyId) }}</span>
+                        </div>
+                        <div class="training-provider-cell">
+                          <div class="admin-user-field-label">Location</div>
+                          <span>{{ libraryCopyLocation(entry.copyId) || '—' }}</span>
+                        </div>
+                        <div class="training-provider-cell">
+                          <div class="admin-user-field-label">Result</div>
+                          <span class="provider-status-pill"
+                            [class.provider-status-pill-active]="entry.result === 'found'"
+                            [class.provider-status-pill-pending]="entry.result === 'pending'"
+                            [class.provider-status-pill-expired]="entry.result === 'not-found'">
+                            {{ stockTakeEntryResultLabel(entry.result) }}
+                          </span>
+                        </div>
+                        <div class="training-provider-cell training-provider-actions-cell">
+                          <div class="admin-user-field-label">Actions</div>
+                          <div class="admin-user-actions">
+                            @if (stockTake.status !== 'completed') {
+                              <button type="button" class="admin-inline-btn" (click)="markLibraryStockTakeEntry(entry, 'found')">Found</button>
+                              <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="markLibraryStockTakeEntry(entry, 'not-found')">Not Found</button>
+                            }
+                          </div>
+                        </div>
+                      </article>
+                    } @empty {
+                      <div class="admin-empty-state">No copies were registered yet when this stock take started — add copies via "Copies" on a book in the Catalog first.</div>
+                    }
+                    </div>
+                  </div>
+
+                  <div class="admin-form-actions">
+                    @if (stockTake.status !== 'completed') {
+                      <button type="button" class="admin-primary-btn" [disabled]="libraryStockTakePendingCount(stockTake) > 0" (click)="completeLibraryStockTakeAction(stockTake)">Complete Stock Take</button>
+                    }
+                    <button type="button" class="admin-secondary-btn" (click)="closeLibraryStockTakeDetail()">Close</button>
+                  </div>
+                </section>
+              </div>
+            }
 
             @if (showAddLibraryResourceModal()) {
               <div class="admin-modal-backdrop" (click)="closeAddLibraryResourceForm()">
@@ -13276,6 +13579,11 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
     .admin-user-filters-modal {
       width: min(42rem, 100%);
+    }
+
+    .admin-copies-modal,
+    .admin-stock-take-modal {
+      width: min(68rem, 100%);
     }
 
     .admin-user-filters-grid {
@@ -20613,6 +20921,27 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly editingLibrarySerialIssueId = signal<string | null>(null);
   readonly librarySerialIssueFormError = signal('');
 
+  readonly addLibraryItemCopyForm = this.createLibraryItemCopyForm();
+  readonly libraryItemCopyEditForm = this.createLibraryItemCopyForm();
+  readonly showAddLibraryItemCopyModal = signal(false);
+  readonly editingLibraryItemCopyId = signal<string | null>(null);
+  readonly libraryItemCopyFormError = signal('');
+  private readonly managingLibraryCopiesForId = signal<string | null>(null);
+  readonly managingLibraryCopiesFor = computed(() => {
+    const id = this.managingLibraryCopiesForId();
+    return id ? (this.managerData.libraryResources().find((entry) => entry.id === id) ?? null) : null;
+  });
+
+  readonly addLibraryStockTakeForm = this.createLibraryStockTakeForm();
+  readonly showAddLibraryStockTakeModal = signal(false);
+  readonly libraryStockTakeFormError = signal('');
+  private readonly viewingLibraryStockTakeId = signal<string | null>(null);
+  readonly viewingLibraryStockTake = computed(() => {
+    const id = this.viewingLibraryStockTakeId();
+    return id ? (this.managerData.libraryStockTakes().find((entry) => entry.id === id) ?? null) : null;
+  });
+  readonly libraryStockTakeDetailError = signal('');
+
   readonly libraryCatalogSearchQuery = signal('');
   readonly filteredLibraryCatalog = computed(() => {
     const query = this.libraryCatalogSearchQuery().trim().toLowerCase();
@@ -23951,6 +24280,247 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   missingSerialIssuesCount(): number {
     return this.managerData.librarySerialIssues().filter((issue) => this.isSerialIssueMissing(issue)).length;
+  }
+
+  // ── Catalog: item copies (location/condition) ─────────────────────────
+  private createLibraryItemCopyForm(): LibraryItemCopyFormGroup {
+    return new FormGroup<LibraryItemCopyFormControls>({
+      resourceId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      copyNumber: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      location: new FormControl('', { nonNullable: true }),
+      condition: new FormControl<LibraryItemCopyCondition>('good', { nonNullable: true, validators: [Validators.required] }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLibraryItemCopyInputFromForm(form: LibraryItemCopyFormGroup): LibraryItemCopyInput {
+    const value = form.getRawValue();
+    return {
+      resourceId: value.resourceId,
+      copyNumber: value.copyNumber.trim(),
+      location: value.location.trim(),
+      condition: value.condition,
+      notes: value.notes.trim(),
+    };
+  }
+
+  libraryItemCopiesFor(resourceId: string): LibraryItemCopyRecord[] {
+    return this.managerData.libraryItemCopies().filter((copy) => copy.resourceId === resourceId);
+  }
+
+  openLibraryItemCopiesModal(resource: LibraryResourceRecord) {
+    this.managingLibraryCopiesForId.set(resource.id);
+  }
+
+  closeLibraryItemCopiesModal() {
+    this.managingLibraryCopiesForId.set(null);
+  }
+
+  openAddLibraryItemCopyForm(resource: LibraryResourceRecord) {
+    this.addLibraryItemCopyForm.reset({ resourceId: resource.id, copyNumber: '', location: '', condition: 'good', notes: '' });
+    this.libraryItemCopyFormError.set('');
+    this.showAddLibraryItemCopyModal.set(true);
+  }
+
+  closeAddLibraryItemCopyForm() {
+    this.showAddLibraryItemCopyModal.set(false);
+  }
+
+  async saveNewLibraryItemCopy() {
+    if (this.addLibraryItemCopyForm.invalid) {
+      this.addLibraryItemCopyForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryItemCopyFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibraryItemCopy(this.buildLibraryItemCopyInputFromForm(this.addLibraryItemCopyForm)));
+      this.closeAddLibraryItemCopyForm();
+    } catch (error: any) {
+      this.libraryItemCopyFormError.set(error?.error?.message || 'Could not save this copy. Please check your connection and try again.');
+    }
+  }
+
+  openLibraryItemCopyEditor(copy: LibraryItemCopyRecord) {
+    this.libraryItemCopyEditForm.setValue({
+      resourceId: copy.resourceId,
+      copyNumber: copy.copyNumber,
+      location: copy.location,
+      condition: copy.condition,
+      notes: copy.notes,
+    });
+    this.libraryItemCopyFormError.set('');
+    this.editingLibraryItemCopyId.set(copy.id);
+  }
+
+  cancelLibraryItemCopyEdit() {
+    this.editingLibraryItemCopyId.set(null);
+  }
+
+  async saveLibraryItemCopyEdit() {
+    const copyId = this.editingLibraryItemCopyId();
+    if (!copyId || this.libraryItemCopyEditForm.invalid) {
+      this.libraryItemCopyEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryItemCopyFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibraryItemCopy(copyId, this.buildLibraryItemCopyInputFromForm(this.libraryItemCopyEditForm)));
+      this.cancelLibraryItemCopyEdit();
+    } catch (error: any) {
+      this.libraryItemCopyFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibraryItemCopy(copy: LibraryItemCopyRecord) {
+    const shouldDelete = confirm(`Remove copy "${copy.copyNumber}"?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryItemCopy(copy.id));
+      if (this.editingLibraryItemCopyId() === copy.id) {
+        this.cancelLibraryItemCopyEdit();
+      }
+    } catch {
+      alert(`Failed to remove copy "${copy.copyNumber}". Please check your connection and try again.`);
+    }
+  }
+
+  libraryItemCopyConditionLabel(condition: LibraryItemCopyCondition): string {
+    switch (condition) {
+      case 'damaged':
+        return 'Damaged';
+      case 'lost':
+        return 'Lost';
+      case 'disposed':
+        return 'Disposed';
+      default:
+        return 'Good';
+    }
+  }
+
+  private findLibraryItemCopy(copyId: string): LibraryItemCopyRecord | undefined {
+    return this.managerData.libraryItemCopies().find((copy) => copy.id === copyId);
+  }
+
+  libraryCopyBookTitle(copyId: string): string {
+    const copy = this.findLibraryItemCopy(copyId);
+    return copy ? this.libraryBookTitle(copy.resourceId) : 'Unknown copy';
+  }
+
+  libraryCopyNumber(copyId: string): string {
+    return this.findLibraryItemCopy(copyId)?.copyNumber ?? 'Unknown copy';
+  }
+
+  libraryCopyLocation(copyId: string): string {
+    return this.findLibraryItemCopy(copyId)?.location ?? '';
+  }
+
+  // ── Catalog: stock takes ───────────────────────────────────────────────
+  private createLibraryStockTakeForm(): LibraryStockTakeFormGroup {
+    return new FormGroup<LibraryStockTakeFormControls>({
+      label: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  openAddLibraryStockTakeForm() {
+    this.addLibraryStockTakeForm.reset({ label: '', notes: '' });
+    this.libraryStockTakeFormError.set('');
+    this.showAddLibraryStockTakeModal.set(true);
+  }
+
+  closeAddLibraryStockTakeForm() {
+    this.showAddLibraryStockTakeModal.set(false);
+  }
+
+  async saveNewLibraryStockTake() {
+    if (this.addLibraryStockTakeForm.invalid) {
+      this.addLibraryStockTakeForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryStockTakeFormError.set('');
+    const value = this.addLibraryStockTakeForm.getRawValue();
+    try {
+      await firstValueFrom(this.managerData.createLibraryStockTake({ label: value.label, notes: value.notes.trim() }));
+      this.closeAddLibraryStockTakeForm();
+    } catch (error: any) {
+      this.libraryStockTakeFormError.set(error?.error?.message || 'Could not start this stock take. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibraryStockTake(stockTake: LibraryStockTakeRecord) {
+    const shouldDelete = confirm(`Remove the "${stockTake.label}" stock take?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryStockTake(stockTake.id));
+      if (this.viewingLibraryStockTake()?.id === stockTake.id) {
+        this.closeLibraryStockTakeDetail();
+      }
+    } catch {
+      alert(`Failed to remove the "${stockTake.label}" stock take. Please check your connection and try again.`);
+    }
+  }
+
+  openLibraryStockTakeDetail(stockTake: LibraryStockTakeRecord) {
+    this.libraryStockTakeDetailError.set('');
+    this.viewingLibraryStockTakeId.set(stockTake.id);
+  }
+
+  closeLibraryStockTakeDetail() {
+    this.viewingLibraryStockTakeId.set(null);
+  }
+
+  libraryStockTakeEntriesFor(stockTakeId: string): LibraryStockTakeEntryRecord[] {
+    return this.managerData.libraryStockTakeEntries().filter((entry) => entry.stockTakeId === stockTakeId);
+  }
+
+  libraryStockTakeFoundCount(stockTake: LibraryStockTakeRecord): number {
+    return this.libraryStockTakeEntriesFor(stockTake.id).filter((entry) => entry.result === 'found').length;
+  }
+
+  libraryStockTakeNotFoundCount(stockTake: LibraryStockTakeRecord): number {
+    return this.libraryStockTakeEntriesFor(stockTake.id).filter((entry) => entry.result === 'not-found').length;
+  }
+
+  libraryStockTakePendingCount(stockTake: LibraryStockTakeRecord): number {
+    return this.libraryStockTakeEntriesFor(stockTake.id).filter((entry) => entry.result === 'pending').length;
+  }
+
+  stockTakeEntryResultLabel(result: LibraryStockTakeEntryResult): string {
+    switch (result) {
+      case 'found':
+        return 'Found';
+      case 'not-found':
+        return 'Not Found';
+      default:
+        return 'Pending';
+    }
+  }
+
+  async markLibraryStockTakeEntry(entry: LibraryStockTakeEntryRecord, result: LibraryStockTakeEntryResult) {
+    this.libraryStockTakeDetailError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibraryStockTakeEntryResult(entry.id, result));
+    } catch (error: any) {
+      this.libraryStockTakeDetailError.set(error?.error?.message || 'Could not save this result. Please check your connection and try again.');
+    }
+  }
+
+  async completeLibraryStockTakeAction(stockTake: LibraryStockTakeRecord) {
+    this.libraryStockTakeDetailError.set('');
+    try {
+      await firstValueFrom(this.managerData.completeLibraryStockTake(stockTake.id));
+    } catch (error: any) {
+      this.libraryStockTakeDetailError.set(error?.error?.message || 'Could not complete this stock take. Please check your connection and try again.');
+    }
   }
 
   private buildStudentInputFromForm(form: UserFormGroup): EnrollmentStudentInput {

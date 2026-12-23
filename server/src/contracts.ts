@@ -928,6 +928,73 @@ export type LibrarySerialIssueRecord = {
 
 export type LibrarySerialIssueInput = Omit<LibrarySerialIssueRecord, 'id' | 'receivedDate' | 'createdOn'>;
 
+export type LibraryItemCopyCondition = 'good' | 'damaged' | 'lost' | 'disposed';
+
+// One specific physical copy of a 'book'-type catalog resource — tracks where that particular
+// copy is shelved and its physical condition. This is optional, supplementary metadata: a
+// resource's existing totalCopies stays the authoritative count it always was (see
+// LibraryResourceRecord's own comment), and nothing requires a copy row to exist for every unit
+// counted there — an admin can register as many or as few individual copies as they want to
+// track more precisely. A copy marked 'damaged'/'lost'/'disposed' stops counting toward
+// computeLibraryAvailableCopies, on top of the existing checkout/interlibrary-loan subtractions.
+// Checkouts still work exactly as before, purely by count against the resource — this never ties
+// a checkout to one specific copy. copyNumber is a simple admin-assigned label (e.g. "1", "A",
+// an accession number) — free text, since real numbering schemes vary. Never deleted on disposal
+// by convention (the admin can still delete it manually); kept with condition:'disposed' for an
+// audit trail is the recommended path, same reasoning as a 'returned' checkout or a 'waived'
+// legal deposit never being removed automatically.
+export type LibraryItemCopyRecord = {
+  id: string;
+  resourceId: string;
+  copyNumber: string;
+  location: string;
+  condition: LibraryItemCopyCondition;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibraryItemCopyInput = Omit<LibraryItemCopyRecord, 'id' | 'createdOn'>;
+
+export type LibraryStockTakeStatus = 'in-progress' | 'completed';
+
+// A stock take is a dated inventory audit across every currently-active (non-disposed) copy in
+// the catalog at the moment it's started — a full-collection snapshot, not a partial one, to
+// keep this a straightforward "when was everything last verified" record rather than needing its
+// own scoping/filter concept. Each copy captured becomes a LibraryStockTakeEntryRecord below,
+// defaulting to 'pending' until the admin physically checks it off. Completing a stock take is
+// blocked while any entry is still 'pending' (see completeLibraryStockTake) — an incomplete walk
+// of the shelves should never silently get treated as "everything not yet checked is lost".
+export type LibraryStockTakeRecord = {
+  id: string;
+  label: string;
+  startedOn: string;
+  completedOn: string | null;
+  status: LibraryStockTakeStatus;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibraryStockTakeInput = {
+  label: string;
+  notes: string;
+};
+
+export type LibraryStockTakeEntryResult = 'pending' | 'found' | 'not-found';
+
+// One copy's result within one stock take. Marking an entry 'not-found' cascades to set the
+// underlying copy's condition to 'lost' (unless it's already 'disposed' — a stock take never
+// walks that back); marking it 'found' reverts a copy's condition from 'lost' back to 'good' (but
+// never un-marks 'damaged' — being found again doesn't fix physical damage). This is the one
+// deliberate automation in an otherwise manual-entry feature, since surfacing lost items is the
+// actual point of doing a stock take at all.
+export type LibraryStockTakeEntryRecord = {
+  id: string;
+  stockTakeId: string;
+  copyId: string;
+  result: LibraryStockTakeEntryResult;
+  checkedOn: string | null;
+};
+
 export type SuccessionDevelopmentAction = {
   id: string;
   description: string;
@@ -1341,6 +1408,9 @@ export type LmsDataStore = {
   legalDeposits: LegalDepositRecord[];
   librarySerials: LibrarySerialRecord[];
   librarySerialIssues: LibrarySerialIssueRecord[];
+  libraryItemCopies: LibraryItemCopyRecord[];
+  libraryStockTakes: LibraryStockTakeRecord[];
+  libraryStockTakeEntries: LibraryStockTakeEntryRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1438,6 +1508,11 @@ export type LmsBootstrapResponse = {
   // Serials — same flat, ownerless visibility as the lists above.
   librarySerials: LibrarySerialRecord[];
   librarySerialIssues: LibrarySerialIssueRecord[];
+  // Catalog copy tracking/stock takes — readable by both roles, like libraryResources above; a
+  // copy's location/condition isn't a student-privacy concern.
+  libraryItemCopies: LibraryItemCopyRecord[];
+  libraryStockTakes: LibraryStockTakeRecord[];
+  libraryStockTakeEntries: LibraryStockTakeEntryRecord[];
 };
 
 export type StudentSnapshotResponse = {

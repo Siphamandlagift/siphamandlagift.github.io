@@ -1337,6 +1337,23 @@ const librarySerialIssueInputSchema = z.object({
   notes: z.string(),
 });
 
+const libraryItemCopyInputSchema = z.object({
+  resourceId: z.string().min(1),
+  copyNumber: z.string().min(1),
+  location: z.string(),
+  condition: z.enum(['good', 'damaged', 'lost', 'disposed']),
+  notes: z.string(),
+});
+
+const libraryStockTakeInputSchema = z.object({
+  label: z.string().min(1),
+  notes: z.string(),
+});
+
+const libraryStockTakeEntryResultSchema = z.object({
+  result: z.enum(['pending', 'found', 'not-found']),
+});
+
 const successionDevelopmentActionSchema = z.object({
   id: z.string().min(1),
   description: z.string(),
@@ -5054,6 +5071,120 @@ app.delete('/api/library/serial-issues/:issueId', requireAdministrator, requireL
       return;
     }
     response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/item-copies', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryItemCopyInputSchema.parse(request.body);
+    const copy = await repository.createLibraryItemCopy(body);
+    if (!copy) {
+      response.status(400).json({ message: 'A valid book resource and a copy number are required.' });
+      return;
+    }
+    response.status(201).json(copy);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/item-copies/:copyId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryItemCopyInputSchema.parse(request.body);
+    const copy = await repository.updateLibraryItemCopy(request.params['copyId'] as string, body);
+    if (!copy) {
+      response.status(404).json({ message: 'Copy not found, or the resource/copy number fields were incomplete.' });
+      return;
+    }
+    response.json(copy);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/item-copies/:copyId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLibraryItemCopy(request.params['copyId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Copy not found.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/stock-takes', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryStockTakeInputSchema.parse(request.body);
+    const result = await repository.createLibraryStockTake(body);
+    if (!result) {
+      response.status(400).json({ message: 'A label is required.' });
+      return;
+    }
+    response.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/stock-takes/:stockTakeId/complete', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.completeLibraryStockTake(request.params['stockTakeId'] as string);
+    if (result.status === 'not-found') {
+      response.status(404).json({ message: 'Stock take not found.' });
+      return;
+    }
+    if (result.status === 'already-completed') {
+      response.status(409).json({ message: 'This stock take is already completed.' });
+      return;
+    }
+    if (result.status === 'pending-entries') {
+      response.status(409).json({ message: 'Every copy must be checked off as found or not found before completing this stock take.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/stock-takes/:stockTakeId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLibraryStockTake(request.params['stockTakeId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Stock take not found.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/stock-take-entries/:entryId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryStockTakeEntryResultSchema.parse(request.body);
+    const result = await repository.updateLibraryStockTakeEntryResult(request.params['entryId'] as string, body.result);
+    if (result.status === 'not-found') {
+      response.status(404).json({ message: 'Stock take entry not found.' });
+      return;
+    }
+    if (result.status === 'stock-take-closed') {
+      response.status(409).json({ message: 'This stock take is already completed — its entries can no longer be changed.' });
+      return;
+    }
+    response.json({ entry: result.entry, updatedCopy: result.updatedCopy });
   } catch (error) {
     next(error);
   }

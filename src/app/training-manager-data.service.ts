@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { finalize, firstValueFrom, interval, tap, throwError, type Observable } from 'rxjs';
+import { finalize, firstValueFrom, interval, map, tap, throwError, type Observable } from 'rxjs';
 import { LmsBackendService, type SubscriptionPlan } from './lms-backend.service';
 import { getCurrentCompanyId, getCurrentSessionEmail, readCompanyScopedCache, writeCompanyScopedCache } from './company-scoped-storage';
 import { combineDisplayName, readLmsSessionRecord } from './session-auth';
@@ -757,6 +757,47 @@ export type LibrarySerialIssueRecord = {
 
 export type LibrarySerialIssueInput = Omit<LibrarySerialIssueRecord, 'id' | 'receivedDate' | 'createdOn'>;
 
+export type LibraryItemCopyCondition = 'good' | 'damaged' | 'lost' | 'disposed';
+
+export type LibraryItemCopyRecord = {
+  id: string;
+  resourceId: string;
+  copyNumber: string;
+  location: string;
+  condition: LibraryItemCopyCondition;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibraryItemCopyInput = Omit<LibraryItemCopyRecord, 'id' | 'createdOn'>;
+
+export type LibraryStockTakeStatus = 'in-progress' | 'completed';
+
+export type LibraryStockTakeRecord = {
+  id: string;
+  label: string;
+  startedOn: string;
+  completedOn: string | null;
+  status: LibraryStockTakeStatus;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibraryStockTakeInput = {
+  label: string;
+  notes: string;
+};
+
+export type LibraryStockTakeEntryResult = 'pending' | 'found' | 'not-found';
+
+export type LibraryStockTakeEntryRecord = {
+  id: string;
+  stockTakeId: string;
+  copyId: string;
+  result: LibraryStockTakeEntryResult;
+  checkedOn: string | null;
+};
+
 export type SuccessionDevelopmentAction = {
   id: string;
   description: string;
@@ -968,6 +1009,9 @@ export class TrainingManagerDataService {
   private readonly legalDepositsSignal = signal<LegalDepositRecord[]>([]);
   private readonly librarySerialsSignal = signal<LibrarySerialRecord[]>([]);
   private readonly librarySerialIssuesSignal = signal<LibrarySerialIssueRecord[]>([]);
+  private readonly libraryItemCopiesSignal = signal<LibraryItemCopyRecord[]>([]);
+  private readonly libraryStockTakesSignal = signal<LibraryStockTakeRecord[]>([]);
+  private readonly libraryStockTakeEntriesSignal = signal<LibraryStockTakeEntryRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
 
@@ -1213,6 +1257,9 @@ export class TrainingManagerDataService {
   readonly legalDeposits = this.legalDepositsSignal.asReadonly();
   readonly librarySerials = this.librarySerialsSignal.asReadonly();
   readonly librarySerialIssues = this.librarySerialIssuesSignal.asReadonly();
+  readonly libraryItemCopies = this.libraryItemCopiesSignal.asReadonly();
+  readonly libraryStockTakes = this.libraryStockTakesSignal.asReadonly();
+  readonly libraryStockTakeEntries = this.libraryStockTakeEntriesSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
   // but an exact === comparison would silently show zero requests if they ever drift apart
@@ -1710,6 +1757,9 @@ export class TrainingManagerDataService {
         this.legalDepositsSignal.set(bootstrap.legalDeposits ?? []);
         this.librarySerialsSignal.set(bootstrap.librarySerials ?? []);
         this.librarySerialIssuesSignal.set(bootstrap.librarySerialIssues ?? []);
+        this.libraryItemCopiesSignal.set(bootstrap.libraryItemCopies ?? []);
+        this.libraryStockTakesSignal.set(bootstrap.libraryStockTakes ?? []);
+        this.libraryStockTakeEntriesSignal.set(bootstrap.libraryStockTakeEntries ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -3942,6 +3992,9 @@ export class TrainingManagerDataService {
           this.legalDepositsSignal.set(bootstrap.legalDeposits ?? []);
           this.librarySerialsSignal.set(bootstrap.librarySerials ?? []);
           this.librarySerialIssuesSignal.set(bootstrap.librarySerialIssues ?? []);
+          this.libraryItemCopiesSignal.set(bootstrap.libraryItemCopies ?? []);
+          this.libraryStockTakesSignal.set(bootstrap.libraryStockTakes ?? []);
+          this.libraryStockTakeEntriesSignal.set(bootstrap.libraryStockTakeEntries ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no
@@ -4470,6 +4523,63 @@ export class TrainingManagerDataService {
   deleteLibrarySerialIssue(issueId: string): Observable<void> {
     return this.backend.deleteLibrarySerialIssue(issueId).pipe(
       tap(() => this.librarySerialIssuesSignal.update((issues) => issues.filter((entry) => entry.id !== issueId))),
+    );
+  }
+
+  createLibraryItemCopy(input: LibraryItemCopyInput): Observable<LibraryItemCopyRecord> {
+    return this.backend.createLibraryItemCopy(input).pipe(
+      tap((copy) => this.libraryItemCopiesSignal.update((copies) => [...copies, copy])),
+    );
+  }
+
+  updateLibraryItemCopy(copyId: string, input: LibraryItemCopyInput): Observable<LibraryItemCopyRecord> {
+    return this.backend.updateLibraryItemCopy(copyId, input).pipe(
+      tap((copy) => this.libraryItemCopiesSignal.update((copies) => copies.map((entry) => (entry.id === copy.id ? copy : entry)))),
+    );
+  }
+
+  deleteLibraryItemCopy(copyId: string): Observable<void> {
+    return this.backend.deleteLibraryItemCopy(copyId).pipe(
+      tap(() => this.libraryItemCopiesSignal.update((copies) => copies.filter((entry) => entry.id !== copyId))),
+    );
+  }
+
+  createLibraryStockTake(input: LibraryStockTakeInput): Observable<LibraryStockTakeRecord> {
+    return this.backend.createLibraryStockTake(input).pipe(
+      tap(({ stockTake, entries }) => {
+        this.libraryStockTakesSignal.update((stockTakes) => [...stockTakes, stockTake]);
+        this.libraryStockTakeEntriesSignal.update((existing) => [...existing, ...entries]);
+      }),
+      map(({ stockTake }) => stockTake),
+    );
+  }
+
+  completeLibraryStockTake(stockTakeId: string): Observable<void> {
+    return this.backend.completeLibraryStockTake(stockTakeId).pipe(
+      tap(() => this.libraryStockTakesSignal.update((stockTakes) => stockTakes.map((entry) => (
+        entry.id === stockTakeId ? { ...entry, status: 'completed', completedOn: new Date().toISOString() } : entry
+      )))),
+    );
+  }
+
+  deleteLibraryStockTake(stockTakeId: string): Observable<void> {
+    return this.backend.deleteLibraryStockTake(stockTakeId).pipe(
+      tap(() => {
+        this.libraryStockTakesSignal.update((stockTakes) => stockTakes.filter((entry) => entry.id !== stockTakeId));
+        this.libraryStockTakeEntriesSignal.update((entries) => entries.filter((entry) => entry.stockTakeId !== stockTakeId));
+      }),
+    );
+  }
+
+  updateLibraryStockTakeEntryResult(entryId: string, result: LibraryStockTakeEntryResult): Observable<void> {
+    return this.backend.updateLibraryStockTakeEntryResult(entryId, result).pipe(
+      tap(({ entry, updatedCopy }) => {
+        this.libraryStockTakeEntriesSignal.update((entries) => entries.map((existing) => (existing.id === entry.id ? entry : existing)));
+        if (updatedCopy) {
+          this.libraryItemCopiesSignal.update((copies) => copies.map((copy) => (copy.id === updatedCopy.id ? updatedCopy : copy)));
+        }
+      }),
+      map(() => undefined),
     );
   }
 

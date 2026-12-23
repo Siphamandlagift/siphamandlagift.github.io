@@ -100,6 +100,12 @@ import {
   LibrarySerialRecord,
   LibrarySerialIssueInput,
   LibrarySerialIssueRecord,
+  LibraryItemCopyInput,
+  LibraryItemCopyRecord,
+  LibraryStockTakeInput,
+  LibraryStockTakeRecord,
+  LibraryStockTakeEntryRecord,
+  LibraryStockTakeEntryResult,
 } from './contracts.js';
 
 const configuredDataDirectory = process.env['LMS_DATA_DIRECTORY']?.trim();
@@ -146,6 +152,9 @@ export const firestoreCollectionNames = [
   'legalDeposits',
   'librarySerials',
   'librarySerialIssues',
+  'libraryItemCopies',
+  'libraryStockTakes',
+  'libraryStockTakeEntries',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -559,10 +568,21 @@ export function computeLibraryAvailableCopies(data: LmsDataStore): Record<string
     }
   }
 
+  // A copy marked damaged/lost/disposed (see LibraryItemCopyRecord) can't be lent out either —
+  // same reasoning as an active checkout, just a different reason it's unavailable. Copy
+  // tracking is optional/supplementary, so a resource with no copy rows at all is unaffected —
+  // this only ever further reduces availability, never increases it.
+  const unavailableCopyCounts = new Map<string, number>();
+  for (const copy of data.libraryItemCopies) {
+    if (copy.condition !== 'good') {
+      unavailableCopyCounts.set(copy.resourceId, (unavailableCopyCounts.get(copy.resourceId) ?? 0) + 1);
+    }
+  }
+
   const result: Record<string, number> = {};
   for (const resource of data.libraryResources) {
     if (resource.type === 'book') {
-      result[resource.id] = (resource.totalCopies ?? 0) - (activeCounts.get(resource.id) ?? 0);
+      result[resource.id] = (resource.totalCopies ?? 0) - (activeCounts.get(resource.id) ?? 0) - (unavailableCopyCounts.get(resource.id) ?? 0);
     }
   }
   return result;
@@ -1458,6 +1478,9 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     legalDeposits: data.legalDeposits ?? defaults.legalDeposits,
     librarySerials: data.librarySerials ?? defaults.librarySerials,
     librarySerialIssues: data.librarySerialIssues ?? defaults.librarySerialIssues,
+    libraryItemCopies: data.libraryItemCopies ?? defaults.libraryItemCopies,
+    libraryStockTakes: data.libraryStockTakes ?? defaults.libraryStockTakes,
+    libraryStockTakeEntries: data.libraryStockTakeEntries ?? defaults.libraryStockTakeEntries,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1713,6 +1736,9 @@ export class LmsRepository {
         legalDeposits: data.legalDeposits,
         librarySerials: data.librarySerials,
         librarySerialIssues: data.librarySerialIssues,
+        libraryItemCopies: data.libraryItemCopies,
+        libraryStockTakes: data.libraryStockTakes,
+        libraryStockTakeEntries: data.libraryStockTakeEntries,
       };
     }
 
@@ -5376,6 +5402,196 @@ export class LmsRepository {
     return true;
   }
 
+  async createLibraryItemCopy(input: LibraryItemCopyInput) {
+    const resourceId = input.resourceId.trim();
+    const copyNumber = input.copyNumber.trim();
+    if (!resourceId || !copyNumber) {
+      return null;
+    }
+
+    const data = await this.read();
+    const resource = data.libraryResources.find((entry) => entry.id === resourceId);
+    if (!resource || resource.type !== 'book') {
+      return null;
+    }
+
+    const copy: LibraryItemCopyRecord = {
+      id: `library-item-copy-${Date.now()}`,
+      resourceId,
+      copyNumber,
+      location: input.location.trim(),
+      condition: input.condition,
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryItemCopies.push(copy);
+    await this.write(data);
+    return copy;
+  }
+
+  async updateLibraryItemCopy(copyId: string, input: LibraryItemCopyInput) {
+    const resourceId = input.resourceId.trim();
+    const copyNumber = input.copyNumber.trim();
+    if (!resourceId || !copyNumber) {
+      return null;
+    }
+
+    const data = await this.read();
+    const copyIndex = data.libraryItemCopies.findIndex((copy) => copy.id === copyId);
+    if (copyIndex === -1) {
+      return null;
+    }
+    const resource = data.libraryResources.find((entry) => entry.id === resourceId);
+    if (!resource || resource.type !== 'book') {
+      return null;
+    }
+
+    const updatedCopy: LibraryItemCopyRecord = {
+      ...data.libraryItemCopies[copyIndex],
+      resourceId,
+      copyNumber,
+      location: input.location.trim(),
+      condition: input.condition,
+      notes: input.notes.trim(),
+    };
+
+    data.libraryItemCopies[copyIndex] = updatedCopy;
+    await this.write(data);
+    return updatedCopy;
+  }
+
+  async deleteLibraryItemCopy(copyId: string) {
+    const data = await this.read();
+    if (!data.libraryItemCopies.some((copy) => copy.id === copyId)) {
+      return false;
+    }
+
+    data.libraryItemCopies = data.libraryItemCopies.filter((copy) => copy.id !== copyId);
+    await this.write(data);
+    return true;
+  }
+
+  async createLibraryStockTake(input: LibraryStockTakeInput) {
+    const label = input.label.trim();
+    if (!label) {
+      return null;
+    }
+
+    const data = await this.read();
+    const stockTake: LibraryStockTakeRecord = {
+      id: `library-stock-take-${Date.now()}`,
+      label,
+      startedOn: new Date().toISOString(),
+      completedOn: null,
+      status: 'in-progress',
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryStockTakes.push(stockTake);
+
+    // Snapshot every currently-active (non-disposed) copy into a pending entry — see
+    // LibraryStockTakeRecord's own comment on why a stock take always covers the whole
+    // collection rather than some scoped subset.
+    const entries: LibraryStockTakeEntryRecord[] = [];
+    for (const copy of data.libraryItemCopies) {
+      if (copy.condition !== 'disposed') {
+        const entry: LibraryStockTakeEntryRecord = {
+          id: `library-stock-take-entry-${Date.now()}-${copy.id}`,
+          stockTakeId: stockTake.id,
+          copyId: copy.id,
+          result: 'pending',
+          checkedOn: null,
+        };
+        entries.push(entry);
+        data.libraryStockTakeEntries.push(entry);
+      }
+    }
+
+    await this.write(data);
+    return { stockTake, entries };
+  }
+
+  async completeLibraryStockTake(stockTakeId: string): Promise<{ status: 'completed' | 'not-found' | 'already-completed' | 'pending-entries' }> {
+    const data = await this.read();
+    const stockTakeIndex = data.libraryStockTakes.findIndex((entry) => entry.id === stockTakeId);
+    if (stockTakeIndex === -1) {
+      return { status: 'not-found' };
+    }
+    const stockTake = data.libraryStockTakes[stockTakeIndex];
+    if (stockTake.status === 'completed') {
+      return { status: 'already-completed' };
+    }
+    const hasPendingEntries = data.libraryStockTakeEntries.some((entry) => entry.stockTakeId === stockTakeId && entry.result === 'pending');
+    if (hasPendingEntries) {
+      return { status: 'pending-entries' };
+    }
+
+    data.libraryStockTakes[stockTakeIndex] = {
+      ...stockTake,
+      status: 'completed',
+      completedOn: new Date().toISOString(),
+    };
+    await this.write(data);
+    return { status: 'completed' };
+  }
+
+  async deleteLibraryStockTake(stockTakeId: string) {
+    const data = await this.read();
+    if (!data.libraryStockTakes.some((entry) => entry.id === stockTakeId)) {
+      return false;
+    }
+
+    data.libraryStockTakes = data.libraryStockTakes.filter((entry) => entry.id !== stockTakeId);
+    data.libraryStockTakeEntries = data.libraryStockTakeEntries.filter((entry) => entry.stockTakeId !== stockTakeId);
+    await this.write(data);
+    return true;
+  }
+
+  async updateLibraryStockTakeEntryResult(entryId: string, result: LibraryStockTakeEntryResult): Promise<
+    | { status: 'not-found' }
+    | { status: 'stock-take-closed' }
+    | { status: 'updated'; entry: LibraryStockTakeEntryRecord; updatedCopy: LibraryItemCopyRecord | null }
+  > {
+    const data = await this.read();
+    const entryIndex = data.libraryStockTakeEntries.findIndex((entry) => entry.id === entryId);
+    if (entryIndex === -1) {
+      return { status: 'not-found' };
+    }
+    const entry = data.libraryStockTakeEntries[entryIndex];
+    const stockTake = data.libraryStockTakes.find((candidate) => candidate.id === entry.stockTakeId);
+    if (!stockTake || stockTake.status === 'completed') {
+      return { status: 'stock-take-closed' };
+    }
+
+    const updatedEntry: LibraryStockTakeEntryRecord = {
+      ...entry,
+      result,
+      checkedOn: result === 'pending' ? null : new Date().toISOString(),
+    };
+    data.libraryStockTakeEntries[entryIndex] = updatedEntry;
+
+    // The actual point of a stock take: surface lost items, and let a later stock take walk a
+    // "lost" copy back to 'good' if it turns up again. Never touches a 'disposed' copy either
+    // way (see LibraryStockTakeEntryRecord's own comment).
+    let updatedCopy: LibraryItemCopyRecord | null = null;
+    const copyIndex = data.libraryItemCopies.findIndex((copy) => copy.id === entry.copyId);
+    if (copyIndex !== -1) {
+      const copy = data.libraryItemCopies[copyIndex];
+      if (result === 'not-found' && copy.condition !== 'disposed') {
+        updatedCopy = { ...copy, condition: 'lost' };
+        data.libraryItemCopies[copyIndex] = updatedCopy;
+      } else if (result === 'found' && copy.condition === 'lost') {
+        updatedCopy = { ...copy, condition: 'good' };
+        data.libraryItemCopies[copyIndex] = updatedCopy;
+      }
+    }
+
+    await this.write(data);
+    return { status: 'updated', entry: updatedEntry, updatedCopy };
+  }
+
   protected formatDisplayDate(date: Date) {
     return new Intl.DateTimeFormat('en-ZA', {
       day: '2-digit',
@@ -5504,6 +5720,9 @@ class FirestoreLmsRepository extends LmsRepository {
       legalDeposits,
       librarySerials,
       librarySerialIssues,
+      libraryItemCopies,
+      libraryStockTakes,
+      libraryStockTakeEntries,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -5532,6 +5751,9 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('legalDeposits'),
       this.readCollection('librarySerials'),
       this.readCollection('librarySerialIssues'),
+      this.readCollection('libraryItemCopies'),
+      this.readCollection('libraryStockTakes'),
+      this.readCollection('libraryStockTakeEntries'),
     ]);
 
     const hasStoredCollections = [
@@ -5561,6 +5783,9 @@ class FirestoreLmsRepository extends LmsRepository {
       legalDeposits,
       librarySerials,
       librarySerialIssues,
+      libraryItemCopies,
+      libraryStockTakes,
+      libraryStockTakeEntries,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -5602,6 +5827,9 @@ class FirestoreLmsRepository extends LmsRepository {
       legalDeposits,
       librarySerials,
       librarySerialIssues,
+      libraryItemCopies,
+      libraryStockTakes,
+      libraryStockTakeEntries,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,
