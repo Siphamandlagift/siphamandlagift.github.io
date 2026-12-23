@@ -696,6 +696,13 @@ export type LibraryResourceRecord = {
   // non-empty (see createLibraryResource/updateLibraryResource's own comment) — a duplicate would
   // make a scan ambiguous. Empty string if this item has no barcode assigned.
   barcode: string;
+  // Interlibrary loans: the one deliberate, narrow exception to this app's per-company data
+  // isolation (see interlibrary-loan-repository.ts's own top-of-file comment). false by default —
+  // an admin opts a book IN one at a time, rather than a company's whole catalog becoming
+  // visible to every other company the moment Library Management is enabled. Only ever
+  // meaningful for type === 'book'; the UI doesn't offer this for electronic resources/research
+  // material, which have no copies to lend in the first place.
+  shareableForInterlibraryLoan: boolean;
   createdOn: string;
 };
 
@@ -742,6 +749,41 @@ export type LibraryHoldRecord = {
   fulfilledAt: string | null;
   cancelledAt: string | null;
   checkoutId: string | null;
+};
+
+export type InterlibraryLoanStatus = 'requested' | 'approved' | 'declined' | 'sent' | 'returned' | 'closed' | 'cancelled';
+
+// Interlibrary loans: one company borrows a book from another company's catalog on behalf of
+// one of its own students. This is the one deliberate, narrow exception to this app's per-
+// company data isolation — see interlibrary-loan-repository.ts's own top-of-file comment for why
+// it's safe, and exactly how little crosses the company boundary. Lives in its own top-level
+// Firestore collection (not nested under either company's document) since both companies need
+// to read and act on the same record. title/author/language/the two company names are
+// denormalized onto the record at request time precisely so neither side ever has to read
+// anything live out of the other company's own data to display or act on this.
+export type InterlibraryLoanRequestRecord = {
+  id: string;
+  status: InterlibraryLoanStatus;
+  borrowingCompanyId: string;
+  borrowingCompanyName: string;
+  // The student the borrowing company intends to lend this to once it arrives — never readable
+  // by the lending company (it has no business knowing who, specifically, at another company
+  // wants this); the lending side only ever sees the two company names and the book.
+  borrowingStudentId: string;
+  lendingCompanyId: string;
+  lendingCompanyName: string;
+  lendingResourceId: string;
+  title: string;
+  author: string;
+  language: string;
+  requestedAt: string;
+  // Set when the lending company approves or declines (whichever happens).
+  decidedAt: string | null;
+  sentAt: string | null;
+  returnedAt: string | null;
+  closedAt: string | null;
+  cancelledAt: string | null;
+  notes: string;
 };
 
 export type SuccessionDevelopmentAction = {

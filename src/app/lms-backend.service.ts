@@ -42,6 +42,8 @@ import type {
   LibraryCheckoutRecord,
   LibraryFineStatus,
   LibraryHoldRecord,
+  InterlibraryLoanRequestRecord,
+  InterlibraryNetworkSearchResult,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -759,6 +761,38 @@ export class LmsBackendService {
 
   fulfillLibraryHold(holdId: string, dueDate: string): Observable<LibraryHoldRecord> {
     return this.http.put<LibraryHoldRecord>(`${this.config.baseUrl}/library/holds/${holdId}/fulfill`, { dueDate });
+  }
+
+  searchInterlibraryNetwork(query: string): Observable<InterlibraryNetworkSearchResult[]> {
+    return this.http.get<InterlibraryNetworkSearchResult[]>(`${this.config.baseUrl}/library/interlibrary/search`, { params: { query } });
+  }
+
+  listInterlibraryLoanRequests(): Observable<InterlibraryLoanRequestRecord[]> {
+    return this.http.get<InterlibraryLoanRequestRecord[]>(`${this.config.baseUrl}/library/interlibrary/requests`);
+  }
+
+  createInterlibraryLoanRequest(input: { lendingCompanyId: string; lendingResourceId: string; borrowingStudentId: string }): Observable<InterlibraryLoanRequestRecord> {
+    return this.http.post<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests`, input);
+  }
+
+  decideInterlibraryLoanRequest(requestId: string, decision: 'approve' | 'decline'): Observable<InterlibraryLoanRequestRecord> {
+    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/${decision}`, {});
+  }
+
+  markInterlibraryLoanSent(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/sent`, {});
+  }
+
+  markInterlibraryLoanReturned(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/returned`, {});
+  }
+
+  closeInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/close`, {});
+  }
+
+  cancelInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/cancel`, {});
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {

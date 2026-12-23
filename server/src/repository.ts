@@ -530,7 +530,7 @@ export function buildAdministratorDirectory(data: LmsDataStore): AdministratorDi
 // every role. Electronic resources/research material have no entry here; the client treats any
 // id missing from this map as always available (see admin-profile/student-profile's own
 // libraryAvailableCopies helpers).
-function computeLibraryAvailableCopies(data: LmsDataStore): Record<string, number> {
+export function computeLibraryAvailableCopies(data: LmsDataStore): Record<string, number> {
   const activeCounts = new Map<string, number>();
   for (const checkout of data.libraryCheckouts) {
     if (checkout.status === 'checked-out') {
@@ -4540,6 +4540,8 @@ export class LmsRepository {
       edition: input.edition.trim(),
       classification: input.classification.trim(),
       barcode,
+      // Only a 'book' can ever be shared for interlibrary loan — see this field's own comment.
+      shareableForInterlibraryLoan: input.type === 'book' && input.shareableForInterlibraryLoan === true,
       createdOn: this.formatDisplayDate(new Date()),
     };
 
@@ -4593,6 +4595,7 @@ export class LmsRepository {
       edition: input.edition.trim(),
       classification: input.classification.trim(),
       barcode,
+      shareableForInterlibraryLoan: input.type === 'book' && input.shareableForInterlibraryLoan === true,
     };
 
     data.libraryResources[resourceIndex] = updatedResource;

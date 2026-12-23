@@ -562,6 +562,10 @@ export type LibraryResourceRecord = {
   // The value a barcode scanner reads for this item — unique per company when non-empty (see
   // library-barcode-scanner.component.ts). Empty string if none assigned.
   barcode: string;
+  // Interlibrary loans: opts this book into visibility for other companies' interlibrary loan
+  // search (see InterlibraryLoanRequestRecord below) — false by default, only ever meaningful
+  // for type === 'book'.
+  shareableForInterlibraryLoan: boolean;
   createdOn: string;
 };
 
@@ -598,6 +602,53 @@ export type LibraryHoldRecord = {
   fulfilledAt: string | null;
   cancelledAt: string | null;
   checkoutId: string | null;
+};
+
+export type InterlibraryLoanStatus = 'requested' | 'approved' | 'declined' | 'sent' | 'returned' | 'closed' | 'cancelled';
+
+// Interlibrary loans: one company borrows a book from another company's catalog on behalf of one
+// of its own students — the one deliberate, narrow exception to this app's usual per-company
+// data isolation (see the server's interlibrary-loan-repository.ts for exactly what crosses the
+// company boundary and why). Never rides along in bootstrap, unlike the rest of Library
+// Management — loaded on demand (see TrainingManagerDataService.loadInterlibraryLoanRequests).
+export type InterlibraryLoanRequestRecord = {
+  id: string;
+  status: InterlibraryLoanStatus;
+  // Which side of this request the current company is on — lets the UI split "my requests" from
+  // "incoming requests" without needing to know its own company id. Always 'borrower' on the
+  // record handed back by createInterlibraryLoanRequest (the creator always is one); set by the
+  // server on every record returned by loadInterlibraryLoanRequests.
+  callerRole: 'borrower' | 'lender';
+  borrowingCompanyId: string;
+  borrowingCompanyName: string;
+  // Absent when callerRole === 'lender' — the lending company never gets to see which specific
+  // student, at another company, a book is ultimately going to.
+  borrowingStudentId?: string;
+  lendingCompanyId: string;
+  lendingCompanyName: string;
+  lendingResourceId: string;
+  title: string;
+  author: string;
+  language: string;
+  requestedAt: string;
+  decidedAt: string | null;
+  sentAt: string | null;
+  returnedAt: string | null;
+  closedAt: string | null;
+  cancelledAt: string | null;
+  notes: string;
+};
+
+// One row in an interlibrary loan search result — deliberately only this much of another
+// company's catalog (see searchInterlibraryNetwork's own comment server-side).
+export type InterlibraryNetworkSearchResult = {
+  lendingCompanyId: string;
+  lendingCompanyName: string;
+  resourceId: string;
+  title: string;
+  author: string;
+  language: string;
+  availableCopies: number;
 };
 
 export type SuccessionDevelopmentAction = {
@@ -798,6 +849,10 @@ export class TrainingManagerDataService {
   private readonly libraryCheckoutsSignal = signal<LibraryCheckoutRecord[]>([]);
   // Administrator only, same reasoning as libraryCheckouts above.
   private readonly libraryHoldsSignal = signal<LibraryHoldRecord[]>([]);
+  // Never bootstrap-hydrated, unlike every other library signal above — loaded on demand (see
+  // loadInterlibraryLoanRequests) since listing these means reading other companies' own data,
+  // not just this company's own document.
+  private readonly interlibraryLoanRequestsSignal = signal<InterlibraryLoanRequestRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
 
@@ -1035,6 +1090,7 @@ export class TrainingManagerDataService {
   readonly libraryAvailableCopies = this.libraryAvailableCopiesSignal.asReadonly();
   readonly libraryCheckouts = this.libraryCheckoutsSignal.asReadonly();
   readonly libraryHolds = this.libraryHoldsSignal.asReadonly();
+  readonly interlibraryLoanRequests = this.interlibraryLoanRequestsSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
   // but an exact === comparison would silently show zero requests if they ever drift apart
@@ -4109,6 +4165,50 @@ export class TrainingManagerDataService {
         }
       }),
     );
+  }
+
+  searchInterlibraryNetwork(query: string): Observable<InterlibraryNetworkSearchResult[]> {
+    return this.backend.searchInterlibraryNetwork(query);
+  }
+
+  createInterlibraryLoanRequest(input: { lendingCompanyId: string; lendingResourceId: string; borrowingStudentId: string }): Observable<InterlibraryLoanRequestRecord> {
+    return this.backend.createInterlibraryLoanRequest(input).pipe(
+      tap((request) => this.interlibraryLoanRequestsSignal.update((requests) => [request, ...requests])),
+    );
+  }
+
+  loadInterlibraryLoanRequests(): Observable<InterlibraryLoanRequestRecord[]> {
+    return this.backend.listInterlibraryLoanRequests().pipe(
+      tap((requests) => this.interlibraryLoanRequestsSignal.set(requests)),
+    );
+  }
+
+  private updateInterlibraryLoanRequestSignal(request: InterlibraryLoanRequestRecord) {
+    this.interlibraryLoanRequestsSignal.update((requests) => requests.map((entry) => (entry.id === request.id ? request : entry)));
+  }
+
+  approveInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.backend.decideInterlibraryLoanRequest(requestId, 'approve').pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  }
+
+  declineInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.backend.decideInterlibraryLoanRequest(requestId, 'decline').pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  }
+
+  markInterlibraryLoanSent(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.backend.markInterlibraryLoanSent(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  }
+
+  markInterlibraryLoanReturned(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.backend.markInterlibraryLoanReturned(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  }
+
+  closeInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.backend.closeInterlibraryLoanRequest(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  }
+
+  cancelInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
+    return this.backend.cancelInterlibraryLoanRequest(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
   }
 
   private slugify(value: string) {
