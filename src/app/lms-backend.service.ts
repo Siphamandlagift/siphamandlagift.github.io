@@ -646,6 +646,13 @@ export class LmsBackendService {
       .pipe(map((response) => response.themePreference));
   }
 
+  // Same scoped-endpoint reasoning as updateStudentThemePreference above.
+  updateStudentLibraryInterests(libraryInterests: string[], studentId = this.config.defaultStudentId): Observable<string[]> {
+    return this.http
+      .put<{ libraryInterests: string[] }>(`${this.config.baseUrl}/students/${studentId}/library-interests`, { libraryInterests })
+      .pipe(map((response) => response.libraryInterests));
+  }
+
   setIdpEntries(studentId: string, entries: StudentIdpEntry[]): Observable<StudentIdpEntry[]> {
     return this.http.put<{ entries: StudentIdpEntry[] }>(`${this.config.baseUrl}/students/${studentId}/idp-entries`, { entries })
       .pipe(map((response) => response.entries));

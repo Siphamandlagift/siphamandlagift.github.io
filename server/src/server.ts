@@ -1416,10 +1416,20 @@ const studentSettingsSchema = z.object({
   notificationPreferences: studentNotificationPreferencesSchema,
   privacySettings: studentPrivacySettingsSchema,
   themePreference: z.enum(['ocean', 'forest', 'sunrise', 'purple', 'black', 'grey']).nullable(),
+  // Accepted here only for type-completeness (StudentSettingsRecord requires it) — always
+  // overwritten with the existing stored value regardless of what the client sends, same as
+  // themePreference just above (see updateStudentSnapshot's own comment in repository.ts).
+  // Optional/defaulted (unlike themePreference) purely so an old cached frontend bundle that
+  // predates this field can't fail this validation during a deploy's transition window.
+  libraryInterests: z.array(z.string()).optional().default([]),
 });
 
 const studentThemePreferenceUpdateSchema = z.object({
   themePreference: z.enum(['ocean', 'forest', 'sunrise', 'purple', 'black', 'grey']).nullable(),
+});
+
+const studentLibraryInterestsUpdateSchema = z.object({
+  libraryInterests: z.array(z.string()),
 });
 
 const brandingSettingsSchema = z.object({
@@ -3629,6 +3639,34 @@ app.put('/api/students/:studentId/theme-preference', async (request, response, n
     }
 
     response.json({ themePreference });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/students/:studentId/library-interests', async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Your session has expired. Please log in again.' });
+      return;
+    }
+    const repository = request.repository;
+
+    if (!(await isOwnStudentRecord(repository, request.params.studentId, identity)) && !(await isOwnManagedStudent(repository, request.params.studentId, identity))) {
+      response.status(403).json({ message: 'You do not have permission to update this student.' });
+      return;
+    }
+
+    const { libraryInterests } = studentLibraryInterestsUpdateSchema.parse(request.body);
+    const updated = await repository.updateStudentLibraryInterests(request.params.studentId, libraryInterests);
+
+    if (!updated) {
+      response.status(404).json({ message: 'Student not found.' });
+      return;
+    }
+
+    response.json({ libraryInterests });
   } catch (error) {
     next(error);
   }

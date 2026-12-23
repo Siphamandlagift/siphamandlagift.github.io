@@ -239,6 +239,9 @@ export type StudentSettingsData = {
   privacySettings: StudentPrivacySettings;
   // null means "follow the company's theme" — the student hasn't personally overridden it.
   themePreference: LmsBrandThemeId | null;
+  // Library topics the student has opted into — see updateLibraryInterests and the Library
+  // page's own interest picker. Powers "Recommended for you" and boosts matching search results.
+  libraryInterests: string[];
 };
 
 export type StudentProfileUpdateResult = {
@@ -777,6 +780,30 @@ export class StudentDataService {
         themePreference: previousThemePreference,
       }));
       return { success: false, errorMessage: 'Your theme could not be saved. Please check your connection and try again.' };
+    }
+  }
+
+  // Same scoped-write-path reasoning as updateThemePreference above.
+  async updateLibraryInterests(libraryInterests: string[]): Promise<StudentProfileUpdateResult> {
+    const previousLibraryInterests = this.settingsSignal().libraryInterests;
+    this.settingsSignal.update((current) => ({
+      ...current,
+      libraryInterests,
+    }));
+
+    if (!this.readSessionOwnStudentId()) {
+      return { success: true };
+    }
+
+    try {
+      await firstValueFrom(this.backend.updateStudentLibraryInterests(libraryInterests, this.currentSessionStudentId()));
+      return { success: true };
+    } catch {
+      this.settingsSignal.update((current) => ({
+        ...current,
+        libraryInterests: previousLibraryInterests,
+      }));
+      return { success: false, errorMessage: 'Your interests could not be saved. Please check your connection and try again.' };
     }
   }
 
@@ -2057,6 +2084,7 @@ export class StudentDataService {
         showContactNumber: false,
       },
       themePreference: null,
+      libraryInterests: [],
     };
   }
 

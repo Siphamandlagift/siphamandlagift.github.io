@@ -1591,11 +1591,25 @@ import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer
               <p class="eyebrow">Library</p>
             </div>
 
+            <div class="library-interests-picker" *ngIf="libraryInterestOptions().length">
+              <p class="library-interests-label">Your interests — pick topics to personalise search and get suggestions</p>
+              <div class="library-interests-chips">
+                <button
+                  type="button"
+                  *ngFor="let interest of libraryInterestOptions()"
+                  class="library-interest-chip"
+                  [class.library-interest-chip-active]="selectedLibraryInterests().includes(interest)"
+                  (click)="toggleLibraryInterest(interest)">
+                  {{ interest }}
+                </button>
+              </div>
+            </div>
+
             <div class="library-discovery-filters">
               <input
                 type="search"
                 class="library-discovery-search"
-                placeholder="Search by title or author…"
+                placeholder="Search by title, author or topic…"
                 [value]="libraryDiscoverySearchQuery()"
                 (input)="onLibraryDiscoverySearchInput($event)" />
               <select class="library-discovery-filter" [value]="libraryDiscoveryTypeFilter()" (change)="onLibraryDiscoveryTypeFilterChange($event)">
@@ -1610,8 +1624,46 @@ import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer
               </select>
             </div>
 
+            <ng-container *ngIf="hasLibraryRecommendations()">
+              <div class="section-heading-block library-recommended-heading">
+                <p class="eyebrow">Recommended for you</p>
+              </div>
+              <div class="library-discovery-results">
+                <ng-container *ngFor="let resource of recommendedLibraryResources()">
+                  <ng-container *ngTemplateOutlet="libraryCatalogCard; context: { $implicit: resource }"></ng-container>
+                </ng-container>
+                <ng-container *ngFor="let item of recommendedLibraryDigitalRepositoryItems()">
+                  <ng-container *ngTemplateOutlet="libraryDigitalItemCard; context: { $implicit: item }"></ng-container>
+                </ng-container>
+              </div>
+            </ng-container>
+
             <div class="library-discovery-results">
-              <article class="utility-card library-discovery-card" *ngFor="let resource of filteredLibraryResources()">
+              <ng-container *ngFor="let resource of filteredLibraryResources()">
+                <ng-container *ngTemplateOutlet="libraryCatalogCard; context: { $implicit: resource }"></ng-container>
+              </ng-container>
+              <article class="utility-card" *ngIf="!filteredLibraryResources().length">
+                <div class="utility-card-title">No resources found</div>
+                <p class="utility-card-copy">Try a different search term, or clear the type/language filters.</p>
+              </article>
+            </div>
+
+            <div class="section-heading-block library-digital-repository-heading">
+              <p class="eyebrow">Digital Repository</p>
+            </div>
+
+            <div class="library-discovery-results">
+              <ng-container *ngFor="let item of filteredLibraryDigitalRepositoryItems()">
+                <ng-container *ngTemplateOutlet="libraryDigitalItemCard; context: { $implicit: item }"></ng-container>
+              </ng-container>
+              <article class="utility-card" *ngIf="!filteredLibraryDigitalRepositoryItems().length">
+                <div class="utility-card-title">No digitised material found</div>
+                <p class="utility-card-copy">Check back later for digitised books, archives and other material, or try a different search term.</p>
+              </article>
+            </div>
+
+            <ng-template #libraryCatalogCard let-resource>
+              <article class="utility-card library-discovery-card">
                 <div class="library-discovery-card-header">
                   <span class="utility-card-title">{{ resource.title }}</span>
                   <span class="library-discovery-type-pill">{{ libraryResourceTypeLabel(resource.type) }}</span>
@@ -1628,18 +1680,10 @@ import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer
                   </ng-template>
                 </div>
               </article>
-              <article class="utility-card" *ngIf="!filteredLibraryResources().length">
-                <div class="utility-card-title">No resources found</div>
-                <p class="utility-card-copy">Try a different search term, or clear the type/language filters.</p>
-              </article>
-            </div>
+            </ng-template>
 
-            <div class="section-heading-block library-digital-repository-heading">
-              <p class="eyebrow">Digital Repository</p>
-            </div>
-
-            <div class="library-discovery-results">
-              <article class="utility-card library-discovery-card" *ngFor="let item of managerData.libraryDigitalRepositoryItems()">
+            <ng-template #libraryDigitalItemCard let-item>
+              <article class="utility-card library-discovery-card">
                 <div class="library-discovery-card-header">
                   <span class="utility-card-title">{{ item.title }}</span>
                 </div>
@@ -1648,11 +1692,7 @@ import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer
                   <button type="button" class="library-discovery-open-link" (click)="openDigitalRepositoryItemPreview(item)">View {{ item.fileName }}</button>
                 </div>
               </article>
-              <article class="utility-card" *ngIf="!managerData.libraryDigitalRepositoryItems().length">
-                <div class="utility-card-title">No digitised material yet</div>
-                <p class="utility-card-copy">Check back later for digitised books, archives and other material.</p>
-              </article>
-            </div>
+            </ng-template>
 
             <library-digital-item-viewer
               *ngIf="viewingDigitalRepositoryItem() as previewItem"
@@ -3580,6 +3620,54 @@ import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer
       margin-top: 1.5rem;
     }
 
+    .library-recommended-heading {
+      margin-top: 1.5rem;
+    }
+
+    .library-interests-picker {
+      margin: 0.75rem 0 1rem;
+      padding: 0.85rem 1rem;
+      border-radius: 12px;
+      background: #eef2ff;
+      border: 1px solid rgba(99, 102, 241, 0.18);
+    }
+
+    .library-interests-label {
+      margin: 0 0 0.6rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #4338ca;
+    }
+
+    .library-interests-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .library-interest-chip {
+      border: 1px solid rgba(67, 56, 202, 0.3);
+      background: #fff;
+      color: #4338ca;
+      border-radius: 999px;
+      padding: 0.35rem 0.85rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .library-interest-chip:hover {
+      background: rgba(99, 102, 241, 0.1);
+    }
+
+    .library-interest-chip-active {
+      background: #4338ca;
+      border-color: #4338ca;
+      color: #fff;
+    }
+
     .library-discovery-card-header {
       display: flex;
       align-items: flex-start;
@@ -5479,24 +5567,239 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     return Array.from(languages).sort((left, right) => left.localeCompare(right));
   });
 
+  // Topics derived straight from the catalog's own classification/subject field (see
+  // LibraryResourceRecord.classification) — never an invented fixed taxonomy, so a student is
+  // never offered a topic nothing in their library actually has.
+  readonly libraryInterestOptions = computed(() => {
+    const values = new Set(
+      this.managerData.libraryResources()
+        .map((resource) => resource.classification.trim())
+        .filter((value) => value.length > 0),
+    );
+    return Array.from(values).sort((left, right) => left.localeCompare(right));
+  });
+
+  readonly selectedLibraryInterests = computed(() => this.studentData.settings().libraryInterests ?? []);
+
+  toggleLibraryInterest(interest: string) {
+    const current = this.selectedLibraryInterests();
+    const next = current.includes(interest)
+      ? current.filter((entry) => entry !== interest)
+      : [...current, interest];
+    void this.studentData.updateLibraryInterests(next);
+  }
+
+  private libraryQueryTokens(): string[] {
+    return this.libraryDiscoverySearchQuery()
+      .trim()
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((token) => token.length > 0);
+  }
+
+  // Standard edit-distance DP — how many single-character edits turn `a` into `b`. Used to tell
+  // "helth" apart from an unrelated word, not just "health" vs "helth" exactly.
+  private levenshteinDistance(a: string, b: string): number {
+    if (a === b) return 0;
+    if (!a.length) return b.length;
+    if (!b.length) return a.length;
+
+    const previousRow = Array.from({ length: b.length + 1 }, (_, index) => index);
+    let currentRow = new Array(b.length + 1).fill(0);
+
+    for (let i = 1; i <= a.length; i += 1) {
+      currentRow[0] = i;
+      for (let j = 1; j <= b.length; j += 1) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        currentRow[j] = Math.min(
+          previousRow[j] + 1,
+          currentRow[j - 1] + 1,
+          previousRow[j - 1] + cost,
+        );
+      }
+      for (let j = 0; j <= b.length; j += 1) {
+        previousRow[j] = currentRow[j];
+      }
+    }
+
+    return previousRow[b.length];
+  }
+
+  // 1 for an exact substring match, a smaller partial credit for a "close enough" word (bounded
+  // edit distance, scaled to the word's own length so short words don't fuzzy-match everything),
+  // 0 for no match at all. Short tokens (under 4 letters) only ever match exactly — too
+  // error-prone to fuzzy-match ("is" vs "it").
+  private fuzzyFieldScore(token: string, fieldValue: string): number {
+    const field = fieldValue.trim().toLowerCase();
+    if (!field || !token) {
+      return 0;
+    }
+    if (field.includes(token)) {
+      return 1;
+    }
+    if (token.length < 4) {
+      return 0;
+    }
+
+    const tolerance = token.length >= 7 ? 2 : 1;
+    const words = field.split(/[^a-z0-9]+/).filter(Boolean);
+    for (const word of words) {
+      if (Math.abs(word.length - token.length) > tolerance) {
+        continue;
+      }
+      if (this.levenshteinDistance(token, word) <= tolerance) {
+        return 0.6;
+      }
+    }
+    return 0;
+  }
+
+  // The one scorer behind both the search box (ranks + filters results instead of a plain
+  // substring check) and "Recommended for you" (queryTokens: [] — pure interest boost, no text
+  // match needed). Title counts for more than author/subject/description, matching how a student
+  // actually recognises a result; an interest match adds a flat boost on top of whatever the
+  // query itself already earned, so a student's own topics nudge ambiguous results upward rather
+  // than only ever surfacing via the dedicated recommendations row.
+  private scoreLibrarySearchable(
+    fields: { title: string; author: string; classification: string; description: string },
+    queryTokens: string[],
+    interests: string[],
+  ): number {
+    let score = 0;
+    const weightedFields: Array<[string, number]> = [
+      [fields.title, 3],
+      [fields.classification, 2],
+      [fields.author, 1.5],
+      [fields.description, 1],
+    ];
+
+    for (const token of queryTokens) {
+      for (const [fieldValue, weight] of weightedFields) {
+        score += this.fuzzyFieldScore(token, fieldValue) * weight;
+      }
+    }
+
+    const matchesInterest = interests.some((interest) => {
+      const normalized = interest.trim().toLowerCase();
+      if (!normalized) {
+        return false;
+      }
+      return fields.classification.toLowerCase().includes(normalized) || fields.title.toLowerCase().includes(normalized);
+    });
+    if (matchesInterest) {
+      score += 5;
+    }
+
+    return score;
+  }
+
   readonly filteredLibraryResources = computed(() => {
-    const query = this.libraryDiscoverySearchQuery().trim().toLowerCase();
     const typeFilter = this.libraryDiscoveryTypeFilter();
     const languageFilter = this.libraryDiscoveryLanguageFilter();
+    const queryTokens = this.libraryQueryTokens();
+    const interests = this.selectedLibraryInterests();
 
-    return this.managerData.libraryResources().filter((resource) => {
+    const candidates = this.managerData.libraryResources().filter((resource) => {
       if (typeFilter !== 'all' && resource.type !== typeFilter) {
         return false;
       }
       if (languageFilter !== 'all' && resource.language !== languageFilter) {
         return false;
       }
-      if (query && !resource.title.toLowerCase().includes(query) && !resource.author.toLowerCase().includes(query)) {
-        return false;
-      }
       return true;
     });
+
+    if (queryTokens.length === 0) {
+      // No query typed — show everything the type/language filters allow, alphabetically.
+      // Personalisation has its own dedicated "Recommended for you" row instead of silently
+      // reordering the whole catalog underneath a student who hasn't searched for anything.
+      return [...candidates].sort((left, right) => left.title.localeCompare(right.title));
+    }
+
+    return candidates
+      .map((resource) => ({
+        resource,
+        score: this.scoreLibrarySearchable(
+          { title: resource.title, author: resource.author, classification: resource.classification, description: '' },
+          queryTokens,
+          interests,
+        ),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score || left.resource.title.localeCompare(right.resource.title))
+      .map((entry) => entry.resource);
   });
+
+  readonly filteredLibraryDigitalRepositoryItems = computed(() => {
+    const queryTokens = this.libraryQueryTokens();
+    const interests = this.selectedLibraryInterests();
+    const items = this.managerData.libraryDigitalRepositoryItems();
+
+    if (queryTokens.length === 0) {
+      return [...items].sort((left, right) => left.title.localeCompare(right.title));
+    }
+
+    return items
+      .map((item) => ({
+        item,
+        score: this.scoreLibrarySearchable(
+          { title: item.title, author: '', classification: '', description: item.description },
+          queryTokens,
+          interests,
+        ),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score || left.item.title.localeCompare(right.item.title))
+      .map((entry) => entry.item);
+  });
+
+  // Shown only when the student has picked interests AND isn't actively searching — keeps this
+  // row purely a proactive suggestion surface, not a second copy of live search results.
+  readonly recommendedLibraryResources = computed(() => {
+    const interests = this.selectedLibraryInterests();
+    if (!interests.length || this.libraryQueryTokens().length > 0) {
+      return [];
+    }
+
+    return this.managerData.libraryResources()
+      .map((resource) => ({
+        resource,
+        score: this.scoreLibrarySearchable(
+          { title: resource.title, author: resource.author, classification: resource.classification, description: '' },
+          [],
+          interests,
+        ),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score || left.resource.title.localeCompare(right.resource.title))
+      .slice(0, 6)
+      .map((entry) => entry.resource);
+  });
+
+  readonly recommendedLibraryDigitalRepositoryItems = computed(() => {
+    const interests = this.selectedLibraryInterests();
+    if (!interests.length || this.libraryQueryTokens().length > 0) {
+      return [];
+    }
+
+    return this.managerData.libraryDigitalRepositoryItems()
+      .map((item) => ({
+        item,
+        score: this.scoreLibrarySearchable(
+          { title: item.title, author: '', classification: '', description: item.description },
+          [],
+          interests,
+        ),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort((left, right) => right.score - left.score || left.item.title.localeCompare(right.item.title))
+      .slice(0, 6)
+      .map((entry) => entry.item);
+  });
+
+  readonly hasLibraryRecommendations = computed(() =>
+    this.recommendedLibraryResources().length > 0 || this.recommendedLibraryDigitalRepositoryItems().length > 0,
+  );
 
   onLibraryDiscoverySearchInput(event: Event) {
     this.libraryDiscoverySearchQuery.set((event.target as HTMLInputElement).value);

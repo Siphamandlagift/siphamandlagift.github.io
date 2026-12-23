@@ -67,6 +67,7 @@ function createStudentSettings(): LmsDataStore['students'][number]['settings'] {
       showContactNumber: false,
     },
     themePreference: null,
+    libraryInterests: [],
   };
 }
 

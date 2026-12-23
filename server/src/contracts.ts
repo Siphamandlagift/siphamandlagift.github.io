@@ -282,6 +282,13 @@ export type StudentSettingsRecord = {
   notificationPreferences: StudentNotificationPreferencesRecord;
   privacySettings: StudentPrivacySettingsRecord;
   themePreference: LmsBrandThemeId | null;
+  // Library topics the student has opted into (free text matched against catalog items'
+  // classification/subject field — see the student Library page's own interest picker and
+  // scoreLibraryItemRelevance client-side). Powers "Recommended for you" and boosts matching
+  // results in search; never shown to anyone but the student themselves. Same scoped-write-path
+  // reasoning as themePreference above (updateStudentLibraryInterests) — a slow/delayed general
+  // snapshot save must not revert an interest change made moments later.
+  libraryInterests: string[];
 };
 
 export type StudentNotificationRecord = {

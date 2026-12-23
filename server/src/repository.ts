@@ -2031,13 +2031,17 @@ export class LmsRepository {
       profile: { ...snapshot.profile, email: data.students[studentIndex].email },
       badgeState: snapshot.badgeState,
       certificatesAndLicences: snapshot.certificatesAndLicences ?? data.students[studentIndex].certificatesAndLicences ?? [],
-      // themePreference is never taken from the client here — same reasoning as
+      // themePreference/libraryInterests are never taken from the client here — same reasoning as
       // assessmentAttempts below. This snapshot save is autosaved on practically every student
       // interaction (dismissing a notification, marking a message read, etc.), so a slow/delayed
-      // save carrying a stale captured themePreference could otherwise land after — and silently
-      // revert — a more recent theme change made via updateStudentThemePreference's own scoped,
-      // dedicated write path.
-      settings: { ...snapshot.settings, themePreference: data.students[studentIndex].settings.themePreference },
+      // save carrying stale captured values could otherwise land after — and silently revert — a
+      // more recent change made via their own scoped, dedicated write paths
+      // (updateStudentThemePreference/updateStudentLibraryInterests).
+      settings: {
+        ...snapshot.settings,
+        themePreference: data.students[studentIndex].settings.themePreference,
+        libraryInterests: data.students[studentIndex].settings.libraryInterests,
+      },
       mentorshipProfile: snapshot.mentorshipProfile,
       mentorshipObjectives: snapshot.mentorshipObjectives,
       mentorshipProgressReport: snapshot.mentorshipProgressReport,
@@ -2089,6 +2093,20 @@ export class LmsRepository {
     }
 
     student.settings = { ...student.settings, themePreference };
+    await this.write(data);
+    return true;
+  }
+
+  // Its own scoped write path, same reasoning as updateStudentThemePreference above — see
+  // settings.libraryInterests' own comment on StudentSettingsRecord.
+  async updateStudentLibraryInterests(studentId: string, libraryInterests: string[]): Promise<boolean> {
+    const data = await this.read();
+    const student = data.students.find((entry) => entry.id === studentId);
+    if (!student) {
+      return false;
+    }
+
+    student.settings = { ...student.settings, libraryInterests };
     await this.write(data);
     return true;
   }
@@ -6576,11 +6594,15 @@ class FirestoreLmsRepository extends LmsRepository {
         profile: { ...snapshot.profile, email: existing.email },
         badgeState: snapshot.badgeState,
         certificatesAndLicences: snapshot.certificatesAndLicences ?? existing.certificatesAndLicences ?? [],
-        // themePreference is never taken from this snapshot save — same reasoning as the
-        // inherited base-class path (see its comment): it has its own scoped write path,
-        // updateStudentThemePreference below, so a slow/delayed snapshot save can't revert a
-        // more recent theme change.
-        settings: { ...snapshot.settings, themePreference: existing.settings?.themePreference ?? null },
+        // themePreference/libraryInterests are never taken from this snapshot save — same
+        // reasoning as the inherited base-class path (see its comment): they have their own
+        // scoped write paths (updateStudentThemePreference/updateStudentLibraryInterests below),
+        // so a slow/delayed snapshot save can't revert a more recent change to either.
+        settings: {
+          ...snapshot.settings,
+          themePreference: existing.settings?.themePreference ?? null,
+          libraryInterests: existing.settings?.libraryInterests ?? [],
+        },
         mentorshipProfile: snapshot.mentorshipProfile,
         mentorshipObjectives: snapshot.mentorshipObjectives,
         mentorshipProgressReport: snapshot.mentorshipProgressReport,
@@ -6646,6 +6668,18 @@ class FirestoreLmsRepository extends LmsRepository {
     }
 
     await ref.update({ 'settings.themePreference': themePreference });
+    return true;
+  }
+
+  // Same scoped dot-path update as updateStudentThemePreference above, for the same reason.
+  override async updateStudentLibraryInterests(studentId: string, libraryInterests: string[]): Promise<boolean> {
+    const ref = this.collection('students').doc(studentId);
+    const snapshot = await ref.get();
+    if (!snapshot.exists) {
+      return false;
+    }
+
+    await ref.update({ 'settings.libraryInterests': libraryInterests });
     return true;
   }
 
