@@ -1364,6 +1364,19 @@ const libraryDigitalRepositoryItemInputSchema = z.object({
   fileType: z.string(),
 });
 
+const libraryHelpTicketCreateSchema = z.object({
+  subject: z.string(),
+  body: z.string().min(1),
+});
+
+const libraryHelpReplyCreateSchema = z.object({
+  body: z.string().min(1),
+});
+
+const libraryHelpTicketStatusSchema = z.object({
+  status: z.enum(['open', 'resolved']),
+});
+
 const successionDevelopmentActionSchema = z.object({
   id: z.string().min(1),
   description: z.string(),
@@ -5278,6 +5291,141 @@ app.delete('/api/library/digital-repository/:itemId', requireAdministrator, requ
       return;
     }
     response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Library Help: the chat widget's "pass complex queries to a person" escalation. Its own
+// collection, gated only by requireLibraryManagement rather than requirePlanFeature
+// ('student-messages') — that feature is excluded for the Library plan itself (see
+// plan-features.ts), the one plan this widget lives on, so reusing it isn't possible. A ticket's
+// studentId is always resolved from the caller's own session, never accepted from the request —
+// there's no "staff creates a ticket on a student's behalf" case here, unlike theme-preference/
+// library-interests, which do accept an admin editing their own managed student's record.
+app.get('/api/library/help/tickets', requireLibraryManagement, async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Your session has expired. Please log in again.' });
+      return;
+    }
+    const data = await request.repository.read();
+    const isPrivileged = identity.role === 'administrator' || identity.role === 'training-manager';
+
+    if (isPrivileged) {
+      // A shared help-desk queue, not team-restricted — any staff member can see and pick up any
+      // student's escalated chat, same reasoning as the digital repository/catalog being visible
+      // to both admin and manager regardless of line-management structure.
+      response.json(data.libraryHelpTickets);
+      return;
+    }
+
+    const ownStudent = data.students.find((student) => student.id === identity.studentId)
+      ?? (() => {
+          const matches = data.students.filter((student) => student.email.trim().toLowerCase() === identity.email.trim().toLowerCase());
+          return matches.length === 1 ? matches[0] : undefined;
+        })();
+    const ownTickets = ownStudent ? data.libraryHelpTickets.filter((ticket) => ticket.studentId === ownStudent.id) : [];
+    response.json(ownTickets);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/help/tickets', requireLibraryManagement, async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Your session has expired. Please log in again.' });
+      return;
+    }
+    const repository = request.repository;
+    const input = libraryHelpTicketCreateSchema.parse(request.body);
+
+    const data = await repository.read();
+    const ownStudent = data.students.find((student) => student.id === identity.studentId)
+      ?? (() => {
+          const matches = data.students.filter((student) => student.email.trim().toLowerCase() === identity.email.trim().toLowerCase());
+          return matches.length === 1 ? matches[0] : undefined;
+        })();
+    if (!ownStudent) {
+      response.status(403).json({ message: 'Only a student session can start a library help conversation.' });
+      return;
+    }
+
+    const created = await repository.createLibraryHelpTicket(ownStudent.id, `${ownStudent.name} ${ownStudent.surname}`.trim(), input);
+    if (!created) {
+      response.status(400).json({ message: 'Library help request could not be created.' });
+      return;
+    }
+
+    response.status(201).json(created);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/help/tickets/:ticketId/replies', requireLibraryManagement, async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Your session has expired. Please log in again.' });
+      return;
+    }
+    const repository = request.repository;
+    const { body } = libraryHelpReplyCreateSchema.parse(request.body);
+
+    const data = await repository.read();
+    const ticket = data.libraryHelpTickets.find((entry) => entry.id === request.params['ticketId']);
+    if (!ticket) {
+      response.status(404).json({ message: 'Library help conversation not found.' });
+      return;
+    }
+
+    const isPrivileged = identity.role === 'administrator' || identity.role === 'training-manager';
+    const ownsTicket = await isOwnStudentRecord(repository, ticket.studentId, identity);
+    if (!isPrivileged && !ownsTicket) {
+      response.status(403).json({ message: 'You do not have permission to reply to this conversation.' });
+      return;
+    }
+
+    const authorType: 'student' | 'contact' = isPrivileged ? 'contact' : 'student';
+    const sender = isPrivileged ? 'Library team' : ticket.studentName;
+
+    const updated = await repository.addLibraryHelpReply(ticket.id, { sender, body, authorType });
+    if (!updated) {
+      response.status(400).json({ message: 'Reply could not be sent.' });
+      return;
+    }
+
+    response.json(updated);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/help/tickets/:ticketId/status', requireLibraryManagement, async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Your session has expired. Please log in again.' });
+      return;
+    }
+    const isPrivileged = identity.role === 'administrator' || identity.role === 'training-manager';
+    if (!isPrivileged) {
+      response.status(403).json({ message: 'Only a staff member can update this conversation.' });
+      return;
+    }
+
+    const { status } = libraryHelpTicketStatusSchema.parse(request.body);
+    const updated = await request.repository.setLibraryHelpTicketStatus(request.params['ticketId'] as string, status);
+    if (!updated) {
+      response.status(404).json({ message: 'Library help conversation not found.' });
+      return;
+    }
+
+    response.json(updated);
   } catch (error) {
     next(error);
   }

@@ -770,6 +770,32 @@ export type LibraryDigitalRepositoryItemRecord = {
 
 export type LibraryDigitalRepositoryItemInput = Omit<LibraryDigitalRepositoryItemRecord, 'id' | 'uploadedOn'>;
 
+export type LibraryHelpReplyRecord = {
+  id: string;
+  sender: string;
+  body: string;
+  time: string;
+  authorType: 'student' | 'contact';
+};
+
+export type LibraryHelpTicketRecord = {
+  id: string;
+  studentId: string;
+  studentName: string;
+  subject: string;
+  preview: string;
+  body: string;
+  time: string;
+  unread: boolean;
+  status: 'open' | 'resolved';
+  replies: LibraryHelpReplyRecord[];
+};
+
+export type LibraryHelpTicketInput = {
+  subject: string;
+  body: string;
+};
+
 export type LibraryItemCopyCondition = 'good' | 'damaged' | 'lost' | 'disposed';
 
 export type LibraryItemCopyRecord = {
@@ -1028,6 +1054,9 @@ export class TrainingManagerDataService {
   // libraryAvailableCopies above, since this backs the student-facing Digital Repository display
   // too, not just the admin's own management UI.
   private readonly libraryDigitalRepositoryItemsSignal = signal<LibraryDigitalRepositoryItemRecord[]>([]);
+  // The library chat widget's escalations — a shared, company-wide queue for admin/manager (see
+  // getBootstrap server-side), filtered to just the caller's own conversation for a student.
+  private readonly libraryHelpTicketsSignal = signal<LibraryHelpTicketRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
 
@@ -1277,6 +1306,7 @@ export class TrainingManagerDataService {
   readonly libraryStockTakes = this.libraryStockTakesSignal.asReadonly();
   readonly libraryStockTakeEntries = this.libraryStockTakeEntriesSignal.asReadonly();
   readonly libraryDigitalRepositoryItems = this.libraryDigitalRepositoryItemsSignal.asReadonly();
+  readonly libraryHelpTickets = this.libraryHelpTicketsSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
   // but an exact === comparison would silently show zero requests if they ever drift apart
@@ -1778,6 +1808,7 @@ export class TrainingManagerDataService {
         this.libraryStockTakesSignal.set(bootstrap.libraryStockTakes ?? []);
         this.libraryStockTakeEntriesSignal.set(bootstrap.libraryStockTakeEntries ?? []);
         this.libraryDigitalRepositoryItemsSignal.set(bootstrap.libraryDigitalRepositoryItems ?? []);
+        this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -4014,6 +4045,7 @@ export class TrainingManagerDataService {
           this.libraryStockTakesSignal.set(bootstrap.libraryStockTakes ?? []);
           this.libraryStockTakeEntriesSignal.set(bootstrap.libraryStockTakeEntries ?? []);
           this.libraryDigitalRepositoryItemsSignal.set(bootstrap.libraryDigitalRepositoryItems ?? []);
+          this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no
@@ -4617,6 +4649,33 @@ export class TrainingManagerDataService {
   deleteLibraryDigitalRepositoryItem(itemId: string): Observable<void> {
     return this.backend.deleteLibraryDigitalRepositoryItem(itemId).pipe(
       tap(() => this.libraryDigitalRepositoryItemsSignal.update((items) => items.filter((entry) => entry.id !== itemId))),
+    );
+  }
+
+  // Re-fetches the role-scoped ticket list on demand — used by the chat widget's light polling
+  // while its panel is open, and by the admin Library Help panel's manual refresh, rather than
+  // waiting for the next full bootstrap.
+  refreshLibraryHelpTickets(): Observable<LibraryHelpTicketRecord[]> {
+    return this.backend.getLibraryHelpTickets().pipe(
+      tap((tickets) => this.libraryHelpTicketsSignal.set(tickets)),
+    );
+  }
+
+  createLibraryHelpTicket(input: LibraryHelpTicketInput): Observable<LibraryHelpTicketRecord> {
+    return this.backend.createLibraryHelpTicket(input).pipe(
+      tap((ticket) => this.libraryHelpTicketsSignal.update((tickets) => [ticket, ...tickets])),
+    );
+  }
+
+  replyToLibraryHelpTicket(ticketId: string, body: string): Observable<LibraryHelpTicketRecord> {
+    return this.backend.replyToLibraryHelpTicket(ticketId, body).pipe(
+      tap((ticket) => this.libraryHelpTicketsSignal.update((tickets) => tickets.map((entry) => (entry.id === ticket.id ? ticket : entry)))),
+    );
+  }
+
+  setLibraryHelpTicketStatus(ticketId: string, status: 'open' | 'resolved'): Observable<LibraryHelpTicketRecord> {
+    return this.backend.setLibraryHelpTicketStatus(ticketId, status).pipe(
+      tap((ticket) => this.libraryHelpTicketsSignal.update((tickets) => tickets.map((entry) => (entry.id === ticket.id ? ticket : entry)))),
     );
   }
 

@@ -66,6 +66,8 @@ import type {
   LibraryStockTakeEntryRecord,
   LibraryDigitalRepositoryItemInput,
   LibraryDigitalRepositoryItemRecord,
+  LibraryHelpTicketInput,
+  LibraryHelpTicketRecord,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -138,6 +140,9 @@ export type LmsBootstrapResponse = {
   // every role, same as libraryResources above — backs the student-facing display, not just the
   // admin's own management UI.
   libraryDigitalRepositoryItems?: LibraryDigitalRepositoryItemRecord[];
+  // Scoped per caller (see getBootstrap server-side) — admin/manager get every student's
+  // escalated chat (a shared help-desk queue), a student gets only their own.
+  libraryHelpTickets?: LibraryHelpTicketRecord[];
   // Administrator only — empty/absent for a training manager or student (see getBootstrap
   // server-side and LmsBootstrapResponse's own comment in contracts.ts): the raw checkout record
   // names the borrowing student.
@@ -963,6 +968,22 @@ export class LmsBackendService {
 
   deleteLibraryDigitalRepositoryItem(itemId: string): Observable<void> {
     return this.http.delete<void>(`${this.config.baseUrl}/library/digital-repository/${itemId}`);
+  }
+
+  getLibraryHelpTickets(): Observable<LibraryHelpTicketRecord[]> {
+    return this.http.get<LibraryHelpTicketRecord[]>(`${this.config.baseUrl}/library/help/tickets`);
+  }
+
+  createLibraryHelpTicket(input: LibraryHelpTicketInput): Observable<LibraryHelpTicketRecord> {
+    return this.http.post<LibraryHelpTicketRecord>(`${this.config.baseUrl}/library/help/tickets`, input);
+  }
+
+  replyToLibraryHelpTicket(ticketId: string, body: string): Observable<LibraryHelpTicketRecord> {
+    return this.http.post<LibraryHelpTicketRecord>(`${this.config.baseUrl}/library/help/tickets/${ticketId}/replies`, { body });
+  }
+
+  setLibraryHelpTicketStatus(ticketId: string, status: 'open' | 'resolved'): Observable<LibraryHelpTicketRecord> {
+    return this.http.put<LibraryHelpTicketRecord>(`${this.config.baseUrl}/library/help/tickets/${ticketId}/status`, { status });
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {

@@ -68,6 +68,7 @@ import {
   LibraryStockTakeEntryResult,
   LibraryDigitalRepositoryItemInput,
   LibraryDigitalRepositoryItemRecord,
+  LibraryHelpTicketRecord,
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
@@ -952,6 +953,17 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                     </svg>
                   </span>
                   <span>Digital Repository</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'help-desk'" (click)="selectLibrarySubPanel('help-desk')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8A2.5 2.5 0 0 1 17.5 16H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5v-8Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                    </svg>
+                  </span>
+                  <span>Library Help</span>
+                  @if (libraryHelpOpenTicketCount() > 0) {
+                    <span class="admin-nav-subitem-badge">{{ libraryHelpOpenTicketCount() }}</span>
+                  }
                 </button>
               </div>
             }
@@ -7589,6 +7601,66 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 </div>
               </section>
               }
+
+              @if (librarySubPanel() === 'help-desk') {
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Library Help</p>
+                  <span class="admin-chip">{{ managerData.libraryHelpTickets().length }} conversations</span>
+                  <button type="button" class="admin-secondary-btn" (click)="refreshLibraryHelpTickets()">Refresh</button>
+                </div>
+
+                <div class="library-help-ticket-list">
+                  @for (ticket of libraryHelpTicketsSorted(); track ticket.id) {
+                    <article class="library-help-ticket-card">
+                      <button type="button" class="library-help-ticket-summary" (click)="toggleLibraryHelpTicketSelection(ticket.id)">
+                        <span class="library-help-ticket-summary-main">
+                          <span class="library-help-ticket-student">{{ ticket.studentName }}</span>
+                          <span class="library-help-ticket-subject">{{ ticket.subject }}</span>
+                        </span>
+                        <span class="library-help-ticket-summary-meta">
+                          <span class="admin-chip" [class.admin-chip-open]="ticket.status === 'open'">{{ ticket.status === 'open' ? 'Open' : 'Resolved' }}</span>
+                          @if (ticket.unread) {
+                            <span class="library-help-ticket-unread-dot" aria-label="Needs attention"></span>
+                          }
+                        </span>
+                      </button>
+
+                      @if (selectedLibraryHelpTicketId() === ticket.id) {
+                        <div class="library-help-ticket-thread">
+                          <div class="library-help-bubble library-help-bubble-student">
+                            <span class="library-help-bubble-label">{{ ticket.studentName }}</span>
+                            <p>{{ ticket.body }}</p>
+                          </div>
+                          @for (reply of ticket.replies; track reply.id) {
+                            <div class="library-help-bubble" [class.library-help-bubble-student]="reply.authorType === 'student'" [class.library-help-bubble-staff]="reply.authorType === 'contact'">
+                              <span class="library-help-bubble-label">{{ reply.authorType === 'student' ? ticket.studentName : reply.sender }}</span>
+                              <p>{{ reply.body }}</p>
+                            </div>
+                          }
+
+                          @if (libraryHelpReplyError(); as message) {
+                            <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                          }
+
+                          <div class="library-help-reply-form">
+                            <textarea [formControl]="libraryHelpReplyControl" placeholder="Write a reply…" rows="2"></textarea>
+                            <div class="library-help-reply-actions">
+                              <button type="button" class="admin-primary-btn" [disabled]="libraryHelpReplySending() || !libraryHelpReplyControl.value.trim()" (click)="sendLibraryHelpReply(ticket)">Send reply</button>
+                              <button type="button" class="admin-secondary-btn" [disabled]="libraryHelpStatusSaving()" (click)="toggleLibraryHelpTicketStatus(ticket)">
+                                {{ ticket.status === 'open' ? 'Mark resolved' : 'Reopen' }}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      }
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No library help conversations yet.</div>
+                  }
+                </div>
+              </section>
+              }
             </section>
 
             <library-barcode-scanner
@@ -13666,6 +13738,147 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
       display: inline-flex;
       flex-shrink: 0;
       color: inherit;
+    }
+
+    .admin-nav-subitem-badge {
+      margin-left: auto;
+      background: #ef4444;
+      color: #fff;
+      font-size: calc(0.65rem * var(--ui-scale));
+      font-weight: 700;
+      border-radius: 999px;
+      padding: 0.05rem 0.4rem;
+      line-height: 1.4;
+    }
+
+    .admin-chip-open {
+      background: rgba(239, 68, 68, 0.14);
+      color: #b91c1c;
+    }
+
+    .library-help-ticket-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .library-help-ticket-card {
+      border: 1px solid rgba(100, 116, 139, 0.2);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    .library-help-ticket-summary {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      border: none;
+      background: #fff;
+      padding: 0.75rem 1rem;
+      cursor: pointer;
+      text-align: left;
+      font: inherit;
+    }
+
+    .library-help-ticket-summary:hover {
+      background: rgba(100, 116, 139, 0.06);
+    }
+
+    .library-help-ticket-summary-main {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      min-width: 0;
+    }
+
+    .library-help-ticket-student {
+      font-weight: 600;
+      color: #0f172a;
+      font-size: 0.88rem;
+    }
+
+    .library-help-ticket-subject {
+      color: #64748b;
+      font-size: 0.8rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .library-help-ticket-summary-meta {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-shrink: 0;
+    }
+
+    .library-help-ticket-unread-dot {
+      width: 0.55rem;
+      height: 0.55rem;
+      border-radius: 999px;
+      background: #ef4444;
+      display: inline-block;
+    }
+
+    .library-help-ticket-thread {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 0.85rem 1rem 1rem;
+      background: #f8fafc;
+      border-top: 1px solid rgba(100, 116, 139, 0.15);
+    }
+
+    .library-help-bubble {
+      max-width: 85%;
+      padding: 0.5rem 0.7rem;
+      border-radius: 10px;
+      background: #e2e8f0;
+      align-self: flex-start;
+    }
+
+    .library-help-bubble p {
+      margin: 0;
+      font-size: 0.85rem;
+      white-space: pre-line;
+    }
+
+    .library-help-bubble-label {
+      display: block;
+      font-size: 0.65rem;
+      font-weight: 600;
+      opacity: 0.7;
+      margin-bottom: 0.15rem;
+    }
+
+    .library-help-bubble-staff {
+      align-self: flex-end;
+      background: #4f46e5;
+      color: #fff;
+    }
+
+    .library-help-reply-form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      margin-top: 0.25rem;
+    }
+
+    .library-help-reply-form textarea {
+      border: 1px solid rgba(100, 116, 139, 0.3);
+      border-radius: 8px;
+      padding: 0.5rem 0.65rem;
+      font: inherit;
+      font-size: 0.85rem;
+      resize: vertical;
+    }
+
+    .library-help-reply-actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
     }
 
     .library-resource-row {
@@ -21149,7 +21362,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // Library's own left-pane sub-navigation — one sub-section's content shown at a time, instead
   // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
   // on one long page.
-  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository'>('catalog');
+  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'help-desk'>('catalog');
   // Whether the Library sidebar item's nested sub-nav dropdown is shown — separate from
   // selectedPanel so the dropdown can be collapsed without navigating away from the Library
   // content itself (see toggleLibraryNav).
@@ -24627,6 +24840,63 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   closeLibraryDigitalRepositoryItemPreview() {
     this.viewingLibraryDigitalRepositoryItem.set(null);
+  }
+
+  // ── Library Help: the chat widget's escalated conversations ────────────
+  readonly libraryHelpOpenTicketCount = computed(() => this.managerData.libraryHelpTickets().filter((ticket) => ticket.status === 'open').length);
+  // Most recently created first, regardless of status — same "ids embed Date.now(), so a string
+  // compare sorts by recency" trick as the chat widget's own activeOpenTicket.
+  readonly libraryHelpTicketsSorted = computed(() => [...this.managerData.libraryHelpTickets()].sort((left, right) => (left.id > right.id ? -1 : 1)));
+  readonly selectedLibraryHelpTicketId = signal<string | null>(null);
+  readonly libraryHelpReplyControl = new FormControl('', { nonNullable: true });
+  readonly libraryHelpReplySending = signal(false);
+  readonly libraryHelpStatusSaving = signal(false);
+  readonly libraryHelpReplyError = signal<string | null>(null);
+
+  refreshLibraryHelpTickets() {
+    this.managerData.refreshLibraryHelpTickets().subscribe({ error: () => { /* best-effort refresh */ } });
+  }
+
+  toggleLibraryHelpTicketSelection(ticketId: string) {
+    this.selectedLibraryHelpTicketId.update((current) => (current === ticketId ? null : ticketId));
+    this.libraryHelpReplyControl.setValue('');
+    this.libraryHelpReplyError.set(null);
+  }
+
+  sendLibraryHelpReply(ticket: LibraryHelpTicketRecord) {
+    const body = this.libraryHelpReplyControl.value.trim();
+    if (!body || this.libraryHelpReplySending()) {
+      return;
+    }
+
+    this.libraryHelpReplySending.set(true);
+    this.libraryHelpReplyError.set(null);
+    this.managerData.replyToLibraryHelpTicket(ticket.id, body).subscribe({
+      next: () => {
+        this.libraryHelpReplySending.set(false);
+        this.libraryHelpReplyControl.setValue('');
+      },
+      error: () => {
+        this.libraryHelpReplySending.set(false);
+        this.libraryHelpReplyError.set('Could not send the reply — please try again.');
+      },
+    });
+  }
+
+  toggleLibraryHelpTicketStatus(ticket: LibraryHelpTicketRecord) {
+    if (this.libraryHelpStatusSaving()) {
+      return;
+    }
+
+    this.libraryHelpStatusSaving.set(true);
+    const nextStatus = ticket.status === 'open' ? 'resolved' : 'open';
+    this.managerData.setLibraryHelpTicketStatus(ticket.id, nextStatus).subscribe({
+      next: () => this.libraryHelpStatusSaving.set(false),
+      error: () => {
+        this.libraryHelpStatusSaving.set(false);
+        this.libraryHelpReplyError.set('Could not update this conversation — please try again.');
+      },
+    });
   }
 
   // ── Catalog: item copies (location/condition) ─────────────────────────

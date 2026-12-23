@@ -24,6 +24,7 @@ import { isFeatureAllowedForPlan } from './plan-features';
 import { LogoutConfirmDialogComponent } from './logout-confirm-dialog.component';
 import { LoadingSpinnerComponent } from './loading-spinner.component';
 import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer.component';
+import { LibraryChatWidgetComponent } from './library-chat-widget.component';
 
 @Component({
   selector: 'student-profile',
@@ -40,6 +41,7 @@ import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer
     LogoutConfirmDialogComponent,
     LoadingSpinnerComponent,
     LibraryDigitalItemViewerComponent,
+    LibraryChatWidgetComponent,
   ],
   template: `
     <div
@@ -1710,6 +1712,8 @@ import { LibraryDigitalItemViewerComponent } from './library-digital-item-viewer
         [stage]="logoutDialogStage()"
         (confirmed)="confirmLogout()"
         (cancelled)="cancelLogout()"></logout-confirm-dialog>
+
+      <library-chat-widget *ngIf="libraryAllowed()"></library-chat-widget>
     </div>
   `,
   styles: [`

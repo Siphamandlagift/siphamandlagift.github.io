@@ -108,6 +108,8 @@ import {
   LibraryStockTakeEntryResult,
   LibraryDigitalRepositoryItemInput,
   LibraryDigitalRepositoryItemRecord,
+  LibraryHelpTicketInput,
+  LibraryHelpTicketRecord,
 } from './contracts.js';
 
 const configuredDataDirectory = process.env['LMS_DATA_DIRECTORY']?.trim();
@@ -158,6 +160,7 @@ export const firestoreCollectionNames = [
   'libraryStockTakes',
   'libraryStockTakeEntries',
   'libraryDigitalRepositoryItems',
+  'libraryHelpTickets',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -1485,6 +1488,7 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryStockTakes: data.libraryStockTakes ?? defaults.libraryStockTakes,
     libraryStockTakeEntries: data.libraryStockTakeEntries ?? defaults.libraryStockTakeEntries,
     libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems ?? defaults.libraryDigitalRepositoryItems,
+    libraryHelpTickets: data.libraryHelpTickets ?? defaults.libraryHelpTickets,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1727,6 +1731,9 @@ export class LmsRepository {
         libraryResources: data.libraryResources,
         libraryAvailableCopies,
         libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems,
+        // A shared help-desk queue, not line-management-restricted — both admin and manager see
+        // every student's escalated chat, same reasoning as libraryResources above.
+        libraryHelpTickets: data.libraryHelpTickets,
         // Administrator only — the raw checkout record names the borrowing student, which is an
         // admin management concern, not something to hand to a training manager (there's no
         // separate "librarian" role in v1).
@@ -1812,6 +1819,9 @@ export class LmsRepository {
       libraryResources: data.libraryResources,
       libraryAvailableCopies,
       libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems,
+      // Filtered (not emptied), same reasoning as assignmentSubmissions above — a student's own
+      // chat widget needs its own conversation history, never another student's.
+      libraryHelpTickets: data.libraryHelpTickets.filter((ticket) => ticket.studentId === ownStudentId),
     };
   }
 
@@ -5685,6 +5695,85 @@ export class LmsRepository {
     return true;
   }
 
+  async createLibraryHelpTicket(studentId: string, studentName: string, input: LibraryHelpTicketInput) {
+    const body = input.body.trim();
+    if (!body) {
+      return null;
+    }
+
+    const data = await this.read();
+    const ticket: LibraryHelpTicketRecord = {
+      id: `library-help-ticket-${Date.now()}`,
+      studentId,
+      studentName,
+      subject: input.subject.trim() || 'Library help request',
+      preview: body,
+      body,
+      time: 'Just now',
+      unread: true,
+      status: 'open',
+      replies: [],
+    };
+
+    data.libraryHelpTickets.push(ticket);
+    await this.write(data);
+    return ticket;
+  }
+
+  // authorType decides both the sender label and the unread/status effect: a student message
+  // always needs staff attention (unread: true, reopens a resolved ticket), a staff reply means
+  // it's been addressed (unread: false).
+  async addLibraryHelpReply(ticketId: string, reply: { sender: string; body: string; authorType: 'student' | 'contact' }) {
+    const body = reply.body.trim();
+    if (!body) {
+      return null;
+    }
+
+    const data = await this.read();
+    const ticketIndex = data.libraryHelpTickets.findIndex((entry) => entry.id === ticketId);
+    if (ticketIndex === -1) {
+      return null;
+    }
+
+    const ticket = data.libraryHelpTickets[ticketIndex];
+    const updatedTicket: LibraryHelpTicketRecord = {
+      ...ticket,
+      unread: reply.authorType === 'student',
+      status: reply.authorType === 'student' ? 'open' : ticket.status,
+      replies: [
+        ...ticket.replies,
+        {
+          id: `library-help-reply-${Date.now()}`,
+          sender: reply.sender,
+          body,
+          time: 'Just now',
+          authorType: reply.authorType,
+        },
+      ],
+    };
+
+    data.libraryHelpTickets[ticketIndex] = updatedTicket;
+    await this.write(data);
+    return updatedTicket;
+  }
+
+  async setLibraryHelpTicketStatus(ticketId: string, status: 'open' | 'resolved') {
+    const data = await this.read();
+    const ticketIndex = data.libraryHelpTickets.findIndex((entry) => entry.id === ticketId);
+    if (ticketIndex === -1) {
+      return null;
+    }
+
+    const updatedTicket: LibraryHelpTicketRecord = {
+      ...data.libraryHelpTickets[ticketIndex],
+      status,
+      unread: false,
+    };
+    data.libraryHelpTickets[ticketIndex] = updatedTicket;
+    await this.write(data);
+    return updatedTicket;
+  }
+
   protected formatDisplayDate(date: Date) {
     return new Intl.DateTimeFormat('en-ZA', {
       day: '2-digit',
@@ -5817,6 +5906,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryStockTakes,
       libraryStockTakeEntries,
       libraryDigitalRepositoryItems,
+      libraryHelpTickets,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -5849,6 +5939,7 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryStockTakes'),
       this.readCollection('libraryStockTakeEntries'),
       this.readCollection('libraryDigitalRepositoryItems'),
+      this.readCollection('libraryHelpTickets'),
     ]);
 
     const hasStoredCollections = [
@@ -5882,6 +5973,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryStockTakes,
       libraryStockTakeEntries,
       libraryDigitalRepositoryItems,
+      libraryHelpTickets,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -5927,6 +6019,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryStockTakes,
       libraryStockTakeEntries,
       libraryDigitalRepositoryItems,
+      libraryHelpTickets,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,

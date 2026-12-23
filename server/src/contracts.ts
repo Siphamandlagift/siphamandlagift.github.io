@@ -737,6 +737,42 @@ export type LibraryDigitalRepositoryItemRecord = {
 
 export type LibraryDigitalRepositoryItemInput = Omit<LibraryDigitalRepositoryItemRecord, 'id' | 'uploadedOn'>;
 
+export type LibraryHelpReplyRecord = {
+  id: string;
+  sender: string;
+  body: string;
+  time: string;
+  authorType: 'student' | 'contact';
+};
+
+// The chat widget's "pass complex queries to a person" escalation — its own collection rather
+// than riding on StudentMessageRecord/ManagerMessageRecord, since those go through
+// student-messages (see plan-features.ts), a feature excluded for the Library plan itself (the
+// one plan this widget actually lives on). Gated purely on requireLibraryManagement instead, so
+// it works regardless of whether the company's plan also has Messages enabled. studentId is a
+// real EnrollmentStudentRecord id (not the loose sender-name matching StudentMessageRecord uses),
+// resolved server-side from the caller's own session — a ticket is always "by the caller, for the
+// caller", never created by staff on a student's behalf.
+export type LibraryHelpTicketRecord = {
+  id: string;
+  studentId: string;
+  studentName: string;
+  subject: string;
+  preview: string;
+  body: string;
+  time: string;
+  // Needs staff attention — true when first created, and again whenever the student sends a
+  // further message; false once a staff member replies or marks it resolved.
+  unread: boolean;
+  status: 'open' | 'resolved';
+  replies: LibraryHelpReplyRecord[];
+};
+
+export type LibraryHelpTicketInput = {
+  subject: string;
+  body: string;
+};
+
 export type LibraryCheckoutStatus = 'checked-out' | 'returned';
 
 // One copy of one book, out to one learner. Only ever created against a 'book'-type resource —
@@ -1441,6 +1477,7 @@ export type LmsDataStore = {
   libraryStockTakes: LibraryStockTakeRecord[];
   libraryStockTakeEntries: LibraryStockTakeEntryRecord[];
   libraryDigitalRepositoryItems: LibraryDigitalRepositoryItemRecord[];
+  libraryHelpTickets: LibraryHelpTicketRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1481,6 +1518,10 @@ export type LmsBootstrapResponse = {
   // to something hosted elsewhere, unlike LibraryResourceRecord.link) — readable by every role,
   // same reasoning as libraryResources above. Added by an admin; no separate publish/draft step.
   libraryDigitalRepositoryItems?: LibraryDigitalRepositoryItemRecord[];
+  // Scoped per caller like successionRoles above — an admin/manager sees every student's
+  // conversation (a shared help-desk queue, not line-management-restricted), a student sees only
+  // their own (see getBootstrap).
+  libraryHelpTickets?: LibraryHelpTicketRecord[];
   students: EnrollmentStudentRecord[];
   // Only the current year's entries — same "fetch a past year on demand" convention as
   // kpiEntriesByStudent below (GET /students/:studentId/idp-entries/:year).
