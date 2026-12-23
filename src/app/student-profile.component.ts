@@ -5657,15 +5657,17 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   // The one scorer behind both the search box (ranks + filters results instead of a plain
   // substring check) and "Recommended for you" (queryTokens: [] — pure interest boost, no text
   // match needed). Title counts for more than author/subject/description, matching how a student
-  // actually recognises a result; an interest match adds a flat boost on top of whatever the
-  // query itself already earned, so a student's own topics nudge ambiguous results upward rather
-  // than only ever surfacing via the dedicated recommendations row.
+  // actually recognises a result. With a query typed, the interest boost only ever re-ranks among
+  // items the query itself already matched — it must never inject an unrelated item into search
+  // results just because it happens to carry one of the student's selected interests, or a totally
+  // unrelated query (e.g. a misspelled topic nobody has) would wrongly keep showing interest-tagged
+  // items with zero actual relevance to what was typed.
   private scoreLibrarySearchable(
     fields: { title: string; author: string; classification: string; description: string },
     queryTokens: string[],
     interests: string[],
   ): number {
-    let score = 0;
+    let textScore = 0;
     const weightedFields: Array<[string, number]> = [
       [fields.title, 3],
       [fields.classification, 2],
@@ -5675,8 +5677,14 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
 
     for (const token of queryTokens) {
       for (const [fieldValue, weight] of weightedFields) {
-        score += this.fuzzyFieldScore(token, fieldValue) * weight;
+        textScore += this.fuzzyFieldScore(token, fieldValue) * weight;
       }
+    }
+
+    if (queryTokens.length > 0 && textScore <= 0) {
+      // A query was typed but matched nothing in this item's text — no interest boost can rescue
+      // it into the results.
+      return 0;
     }
 
     const matchesInterest = interests.some((interest) => {
@@ -5686,11 +5694,8 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       }
       return fields.classification.toLowerCase().includes(normalized) || fields.title.toLowerCase().includes(normalized);
     });
-    if (matchesInterest) {
-      score += 5;
-    }
 
-    return score;
+    return textScore + (matchesInterest ? 5 : 0);
   }
 
   readonly filteredLibraryResources = computed(() => {
