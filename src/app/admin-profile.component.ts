@@ -6421,6 +6421,43 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
               @if (librarySubPanel() === 'catalog') {
               <section class="admin-section-card">
+                <div class="admin-bulk-upload-panel">
+                  <div class="admin-bulk-upload-actions">
+                    <label class="admin-settings-field admin-report-download-field admin-bulk-upload-template-field">
+                      <span>Template format</span>
+                      <select [value]="selectedLibraryBulkUploadTemplateFormat()" (change)="updateLibraryBulkUploadTemplateFormat($event)">
+                        <option value="CSV">Download CSV template</option>
+                        <option value="XLSX">Download XLSX template</option>
+                      </select>
+                    </label>
+                    <button type="button" class="admin-secondary-btn" (click)="downloadLibraryBulkUploadTemplate()">Download template</button>
+                    <label class="admin-upload-btn">
+                      <span>Upload catalog file</span>
+                      <input type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="handleLibraryResourceBulkUpload($event)" />
+                    </label>
+                    <span class="admin-chip">CSV or XLSX</span>
+                  </div>
+                </div>
+
+                @if (libraryBulkUploadMessage(); as message) {
+                  <div class="admin-upload-feedback" [class.admin-upload-feedback-error]="libraryBulkUploadTone() === 'error'" role="status" aria-live="polite">
+                    {{ message }}
+                  </div>
+                }
+
+                @if (libraryBulkUploadIssues().length) {
+                  <div class="admin-upload-issues" role="alert" aria-live="assertive">
+                    <div class="admin-upload-issues-title">Upload issues</div>
+                    <div class="admin-upload-issues-copy">Fix the rows below and upload the file again.</div>
+
+                    <ul class="admin-upload-issues-list">
+                      @for (issue of libraryBulkUploadIssues(); track issue.lineNumber + issue.message) {
+                        <li>Row {{ issue.lineNumber }}: {{ issue.message }}</li>
+                      }
+                    </ul>
+                  </div>
+                }
+
                 <div class="admin-toolbar">
                   <span class="admin-chip">{{ managerData.libraryResources().length }} resources</span>
                   <input
@@ -20013,6 +20050,10 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly showAddLibraryResourceModal = signal(false);
   readonly editingLibraryResourceId = signal<string | null>(null);
   readonly libraryResourceFormError = signal('');
+  readonly selectedLibraryBulkUploadTemplateFormat = signal<ReportDownloadFormat>('CSV');
+  readonly libraryBulkUploadMessage = signal('');
+  readonly libraryBulkUploadTone = signal<'success' | 'error'>('success');
+  readonly libraryBulkUploadIssues = signal<BulkUploadIssue[]>([]);
   readonly checkoutBookIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly checkoutStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly checkoutDueDateControl = new FormControl(this.libraryDateString(14), { nonNullable: true, validators: [Validators.required] });
@@ -22088,6 +22129,246 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     } catch (error: any) {
       this.libraryResourceFormError.set(error?.error?.message || 'Could not save this resource. Please check your connection and try again.');
     }
+  }
+
+  updateLibraryBulkUploadTemplateFormat(event: Event) {
+    const target = event.target as HTMLSelectElement;
+    this.selectedLibraryBulkUploadTemplateFormat.set(target.value === 'XLSX' ? 'XLSX' : 'CSV');
+  }
+
+  private getLibraryBulkUploadTemplateRows() {
+    return [
+      ['Type', 'Title', 'Author', 'Language', 'Total Copies', 'Link', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode', 'Shareable For Interlibrary Loan'],
+      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', '3', '', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
+      ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', ''],
+    ];
+  }
+
+  downloadLibraryBulkUploadTemplate() {
+    if (this.selectedLibraryBulkUploadTemplateFormat() === 'XLSX') {
+      void this.downloadLibraryBulkUploadTemplateXlsx();
+      return;
+    }
+
+    this.downloadLibraryBulkUploadTemplateCsv();
+  }
+
+  downloadLibraryBulkUploadTemplateCsv() {
+    const csv = this.getLibraryBulkUploadTemplateRows()
+      .map((line) => line.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','))
+      .join('\n');
+
+    this.triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), 'LMS-Library-Catalog-Template.csv');
+  }
+
+  async downloadLibraryBulkUploadTemplateXlsx() {
+    const xlsx = await import('xlsx');
+    const workbook = xlsx.utils.book_new();
+    const worksheet = xlsx.utils.aoa_to_sheet(this.getLibraryBulkUploadTemplateRows());
+
+    xlsx.utils.book_append_sheet(workbook, worksheet, 'Catalog');
+    const workbookArray = xlsx.write(workbook, { bookType: 'xlsx', type: 'array' });
+    this.triggerDownload(new Blob([workbookArray], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'LMS-Library-Catalog-Template.xlsx');
+  }
+
+  // Each valid row is created one at a time through the same POST /api/library/resources the
+  // single "Add Resource" form uses (createLibraryResource) — same reasoning as
+  // handleTrainingRecordUpload's own comment: there's no dedicated bulk-catalog endpoint, and
+  // going through the real single-create call means every server-side check (e.g. barcode
+  // uniqueness — see LibraryResourceRecord.barcode) still applies per row.
+  async handleLibraryResourceBulkUpload(event: Event) {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0] ?? null;
+
+    if (!file) {
+      return;
+    }
+
+    this.libraryBulkUploadIssues.set([]);
+
+    try {
+      const parsedUpload = await this.parseLibraryResourceUploadFile(file);
+      const issues = [...parsedUpload.issues];
+
+      if (!parsedUpload.rows.length) {
+        this.libraryBulkUploadTone.set('error');
+        this.libraryBulkUploadMessage.set(issues.length ? 'No valid catalog rows were found. Review the upload issues below.' : 'No valid catalog rows were found in the uploaded file.');
+        this.libraryBulkUploadIssues.set(issues);
+        return;
+      }
+
+      let added = 0;
+
+      for (const { lineNumber, row } of parsedUpload.rows) {
+        try {
+          await firstValueFrom(this.managerData.createLibraryResource(row));
+          added += 1;
+        } catch (error: any) {
+          issues.push({ lineNumber, message: error?.error?.message || `Could not save "${row.title}".` });
+        }
+      }
+
+      this.libraryBulkUploadIssues.set(issues);
+      this.libraryBulkUploadTone.set(issues.length ? 'error' : 'success');
+      this.libraryBulkUploadMessage.set(
+        `Bulk upload complete. ${added} resource(s) added.${issues.length ? ` ${issues.length} row issue(s) need attention.` : ''}`,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Bulk upload failed.';
+      this.libraryBulkUploadTone.set('error');
+      this.libraryBulkUploadMessage.set(message);
+      this.libraryBulkUploadIssues.set([]);
+    } finally {
+      if (input) {
+        input.value = '';
+      }
+    }
+  }
+
+  private async parseLibraryResourceUploadFile(file: File): Promise<{ rows: Array<{ lineNumber: number; row: LibraryResourceInput }>; issues: BulkUploadIssue[] }> {
+    const extension = file.name.split('.').pop()?.toLowerCase();
+
+    if (extension === 'xlsx') {
+      const xlsx = await import('xlsx');
+      const fileBuffer = await file.arrayBuffer();
+      const workbook = xlsx.read(fileBuffer, { type: 'array', cellDates: true });
+      const firstSheetName = workbook.SheetNames[0];
+
+      if (!firstSheetName) {
+        return { rows: [], issues: [] };
+      }
+
+      const worksheet = workbook.Sheets[firstSheetName];
+      const rawRows = xlsx.utils.sheet_to_json<(string | number | boolean | Date)[]>(worksheet, {
+        header: 1,
+        raw: false,
+        defval: '',
+        blankrows: true,
+      });
+
+      return this.parseLibraryResourceUploadRows(rawRows.map((row) => row.map((value) => String(value ?? ''))));
+    }
+
+    const csvText = await file.text();
+    const rawRows = csvText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .map((line) => (line ? this.parseCsvLine(line) : []));
+
+    return this.parseLibraryResourceUploadRows(rawRows);
+  }
+
+  private normalizeLibraryResourceCsvHeader(header: string) {
+    return header.toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  private parseLibraryResourceUploadRows(rawRows: string[][]): { rows: Array<{ lineNumber: number; row: LibraryResourceInput }>; issues: BulkUploadIssue[] } {
+    if (rawRows.length < 2) {
+      return { rows: [], issues: [] };
+    }
+
+    const headers = rawRows[0].map((header) => this.normalizeLibraryResourceCsvHeader(header));
+    const requiredHeaders = ['type', 'title', 'author', 'language'];
+
+    if (requiredHeaders.some((header) => !headers.includes(header))) {
+      throw new Error('The upload file is missing one or more required fields: Type, Title, Author, Language.');
+    }
+
+    const rows: Array<{ lineNumber: number; row: LibraryResourceInput }> = [];
+    const issues: BulkUploadIssue[] = [];
+
+    rawRows.slice(1).forEach((values, rowIndex) => {
+      const lineNumber = rowIndex + 2;
+
+      if (values.length === 0 || values.every((value) => !value?.trim())) {
+        return;
+      }
+
+      const record = new Map<string, string>();
+      headers.forEach((header, index) => {
+        record.set(header, values[index]?.trim() ?? '');
+      });
+
+      const built = this.buildLibraryResourceUploadRow(record, lineNumber);
+      if ('message' in built) {
+        issues.push(built);
+        return;
+      }
+
+      rows.push({ lineNumber, row: built });
+    });
+
+    return { rows, issues };
+  }
+
+  private buildLibraryResourceUploadRow(record: Map<string, string>, lineNumber: number): LibraryResourceInput | BulkUploadIssue {
+    const title = (record.get('title') ?? '').trim();
+    const author = (record.get('author') ?? '').trim();
+    const language = (record.get('language') ?? '').trim();
+    const rawType = (record.get('type') ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');
+
+    if (!title || !author || !language || !rawType) {
+      return { lineNumber, message: 'Type, Title, Author and Language are required.' };
+    }
+
+    const type: LibraryResourceType | null = rawType === 'book'
+      ? 'book'
+      : rawType === 'electronicresource'
+      ? 'electronic-resource'
+      : rawType === 'researchmaterial'
+      ? 'research-material'
+      : null;
+
+    if (!type) {
+      return { lineNumber, message: 'Type must be "book", "electronic-resource" or "research-material".' };
+    }
+
+    let totalCopies: number | null = null;
+    let link: string | null = null;
+
+    if (type === 'book') {
+      const rawTotalCopies = (record.get('totalcopies') ?? '').trim();
+      totalCopies = Number(rawTotalCopies);
+
+      if (!rawTotalCopies || !Number.isInteger(totalCopies) || totalCopies < 1) {
+        return { lineNumber, message: 'Total Copies is required for a book and must be a whole number of 1 or more.' };
+      }
+    } else {
+      link = (record.get('link') ?? '').trim();
+
+      if (!link) {
+        return { lineNumber, message: 'Link is required for an electronic resource or research material.' };
+      }
+    }
+
+    const rawPublicationYear = (record.get('publicationyear') ?? '').trim();
+    let publicationYear: number | null = null;
+
+    if (rawPublicationYear) {
+      publicationYear = Number(rawPublicationYear);
+
+      if (!Number.isInteger(publicationYear)) {
+        return { lineNumber, message: 'Publication Year must be a whole number.' };
+      }
+    }
+
+    const rawShareable = (record.get('shareableforinterlibraryloan') ?? '').trim().toLowerCase();
+
+    return {
+      type,
+      title,
+      author,
+      language,
+      totalCopies,
+      link,
+      isbn: (record.get('isbnissn') ?? '').trim(),
+      publisher: (record.get('publisher') ?? '').trim(),
+      publicationYear,
+      edition: (record.get('edition') ?? '').trim(),
+      classification: (record.get('classification') ?? '').trim(),
+      barcode: (record.get('barcode') ?? '').trim(),
+      shareableForInterlibraryLoan: type === 'book' && (rawShareable === 'yes' || rawShareable === 'true'),
+    };
   }
 
   openLibraryResourceEditor(resource: LibraryResourceRecord) {
