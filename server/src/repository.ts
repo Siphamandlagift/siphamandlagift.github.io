@@ -86,6 +86,14 @@ import {
   LibraryCheckoutRecord,
   LibraryFineStatus,
   LibraryHoldRecord,
+  LibrarySupplierInput,
+  LibrarySupplierRecord,
+  LibraryBudgetInput,
+  LibraryBudgetRecord,
+  LibraryOrderInput,
+  LibraryOrderRecord,
+  LibrarySubscriptionInput,
+  LibrarySubscriptionRecord,
 } from './contracts.js';
 
 const configuredDataDirectory = process.env['LMS_DATA_DIRECTORY']?.trim();
@@ -125,6 +133,10 @@ export const firestoreCollectionNames = [
   'libraryResources',
   'libraryCheckouts',
   'libraryHolds',
+  'librarySuppliers',
+  'libraryBudgets',
+  'libraryOrders',
+  'librarySubscriptions',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -1430,6 +1442,10 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryResources: data.libraryResources ?? defaults.libraryResources,
     libraryCheckouts: data.libraryCheckouts ?? defaults.libraryCheckouts,
     libraryHolds: data.libraryHolds ?? defaults.libraryHolds,
+    librarySuppliers: data.librarySuppliers ?? defaults.librarySuppliers,
+    libraryBudgets: data.libraryBudgets ?? defaults.libraryBudgets,
+    libraryOrders: data.libraryOrders ?? defaults.libraryOrders,
+    librarySubscriptions: data.librarySubscriptions ?? defaults.librarySubscriptions,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1676,6 +1692,12 @@ export class LmsRepository {
         // separate "librarian" role in v1).
         libraryCheckouts: isAdministrator ? data.libraryCheckouts : [],
         libraryHolds: isAdministrator ? data.libraryHolds : [],
+        // Acquisitions — a flat, ownerless, purely financial/procurement directory, same
+        // reasoning as trainingProviders/trainingProgrammes just above: both roles see it all.
+        librarySuppliers: data.librarySuppliers,
+        libraryBudgets: data.libraryBudgets,
+        libraryOrders: data.libraryOrders,
+        librarySubscriptions: data.librarySubscriptions,
       };
     }
 
@@ -4836,6 +4858,295 @@ export class LmsRepository {
     return updatedHold;
   }
 
+  // Acquisitions: flat, admin-owned directories (same shape/reasoning as Training Providers
+  // above) — purely financial/procurement, no student or cross-company complexity at all.
+  async createLibrarySupplier(input: LibrarySupplierInput) {
+    const name = input.name.trim();
+    if (!name) {
+      return null;
+    }
+
+    const data = await this.read();
+    const supplier: LibrarySupplierRecord = {
+      id: `library-supplier-${Date.now()}`,
+      name,
+      contactName: input.contactName.trim(),
+      email: input.email.trim(),
+      phone: input.phone.trim(),
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.librarySuppliers.push(supplier);
+    await this.write(data);
+    return supplier;
+  }
+
+  async updateLibrarySupplier(supplierId: string, input: LibrarySupplierInput) {
+    const name = input.name.trim();
+    if (!name) {
+      return null;
+    }
+
+    const data = await this.read();
+    const supplierIndex = data.librarySuppliers.findIndex((supplier) => supplier.id === supplierId);
+    if (supplierIndex === -1) {
+      return null;
+    }
+
+    const updatedSupplier: LibrarySupplierRecord = {
+      ...data.librarySuppliers[supplierIndex],
+      name,
+      contactName: input.contactName.trim(),
+      email: input.email.trim(),
+      phone: input.phone.trim(),
+      notes: input.notes.trim(),
+    };
+
+    data.librarySuppliers[supplierIndex] = updatedSupplier;
+    await this.write(data);
+    return updatedSupplier;
+  }
+
+  async deleteLibrarySupplier(supplierId: string): Promise<{ status: 'deleted' | 'not-found' | 'in-use' }> {
+    const data = await this.read();
+    if (!data.librarySuppliers.some((supplier) => supplier.id === supplierId)) {
+      return { status: 'not-found' };
+    }
+    if (
+      data.libraryOrders.some((order) => order.supplierId === supplierId)
+      || data.librarySubscriptions.some((subscription) => subscription.supplierId === supplierId)
+    ) {
+      return { status: 'in-use' };
+    }
+
+    data.librarySuppliers = data.librarySuppliers.filter((supplier) => supplier.id !== supplierId);
+    await this.write(data);
+    return { status: 'deleted' };
+  }
+
+  async createLibraryBudget(input: LibraryBudgetInput) {
+    const label = input.label.trim();
+    if (!label || !Number.isFinite(input.allocatedAmount) || input.allocatedAmount < 0) {
+      return null;
+    }
+
+    const data = await this.read();
+    const budget: LibraryBudgetRecord = {
+      id: `library-budget-${Date.now()}`,
+      label,
+      allocatedAmount: input.allocatedAmount,
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryBudgets.push(budget);
+    await this.write(data);
+    return budget;
+  }
+
+  async updateLibraryBudget(budgetId: string, input: LibraryBudgetInput) {
+    const label = input.label.trim();
+    if (!label || !Number.isFinite(input.allocatedAmount) || input.allocatedAmount < 0) {
+      return null;
+    }
+
+    const data = await this.read();
+    const budgetIndex = data.libraryBudgets.findIndex((budget) => budget.id === budgetId);
+    if (budgetIndex === -1) {
+      return null;
+    }
+
+    const updatedBudget: LibraryBudgetRecord = {
+      ...data.libraryBudgets[budgetIndex],
+      label,
+      allocatedAmount: input.allocatedAmount,
+      notes: input.notes.trim(),
+    };
+
+    data.libraryBudgets[budgetIndex] = updatedBudget;
+    await this.write(data);
+    return updatedBudget;
+  }
+
+  async deleteLibraryBudget(budgetId: string): Promise<{ status: 'deleted' | 'not-found' | 'in-use' }> {
+    const data = await this.read();
+    if (!data.libraryBudgets.some((budget) => budget.id === budgetId)) {
+      return { status: 'not-found' };
+    }
+    if (
+      data.libraryOrders.some((order) => order.budgetId === budgetId)
+      || data.librarySubscriptions.some((subscription) => subscription.budgetId === budgetId)
+    ) {
+      return { status: 'in-use' };
+    }
+
+    data.libraryBudgets = data.libraryBudgets.filter((budget) => budget.id !== budgetId);
+    await this.write(data);
+    return { status: 'deleted' };
+  }
+
+  async createLibraryOrder(input: LibraryOrderInput) {
+    const title = input.title.trim();
+    const supplierId = input.supplierId.trim();
+    const orderedOn = input.orderedOn.trim();
+    const quantity = Math.round(input.quantity);
+    if (!title || !supplierId || !orderedOn || !Number.isFinite(quantity) || quantity < 1 || !Number.isFinite(input.unitCost) || input.unitCost < 0) {
+      return null;
+    }
+
+    const data = await this.read();
+    if (!data.librarySuppliers.some((supplier) => supplier.id === supplierId)) {
+      return null;
+    }
+    const budgetId = input.budgetId && data.libraryBudgets.some((budget) => budget.id === input.budgetId) ? input.budgetId : null;
+
+    const order: LibraryOrderRecord = {
+      id: `library-order-${Date.now()}`,
+      title,
+      supplierId,
+      budgetId,
+      quantity,
+      unitCost: input.unitCost,
+      status: input.status,
+      orderedOn,
+      receivedOn: input.status === 'received' ? new Date().toISOString() : null,
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryOrders.push(order);
+    await this.write(data);
+    return order;
+  }
+
+  async updateLibraryOrder(orderId: string, input: LibraryOrderInput) {
+    const title = input.title.trim();
+    const supplierId = input.supplierId.trim();
+    const orderedOn = input.orderedOn.trim();
+    const quantity = Math.round(input.quantity);
+    if (!title || !supplierId || !orderedOn || !Number.isFinite(quantity) || quantity < 1 || !Number.isFinite(input.unitCost) || input.unitCost < 0) {
+      return null;
+    }
+
+    const data = await this.read();
+    const orderIndex = data.libraryOrders.findIndex((order) => order.id === orderId);
+    if (orderIndex === -1) {
+      return null;
+    }
+    if (!data.librarySuppliers.some((supplier) => supplier.id === supplierId)) {
+      return null;
+    }
+    const budgetId = input.budgetId && data.libraryBudgets.some((budget) => budget.id === input.budgetId) ? input.budgetId : null;
+    const existingOrder = data.libraryOrders[orderIndex];
+
+    const updatedOrder: LibraryOrderRecord = {
+      ...existingOrder,
+      title,
+      supplierId,
+      budgetId,
+      quantity,
+      unitCost: input.unitCost,
+      status: input.status,
+      orderedOn,
+      receivedOn: input.status === 'received' ? (existingOrder.receivedOn ?? new Date().toISOString()) : null,
+      notes: input.notes.trim(),
+    };
+
+    data.libraryOrders[orderIndex] = updatedOrder;
+    await this.write(data);
+    return updatedOrder;
+  }
+
+  async deleteLibraryOrder(orderId: string) {
+    const data = await this.read();
+    if (!data.libraryOrders.some((order) => order.id === orderId)) {
+      return false;
+    }
+
+    data.libraryOrders = data.libraryOrders.filter((order) => order.id !== orderId);
+    await this.write(data);
+    return true;
+  }
+
+  async createLibrarySubscription(input: LibrarySubscriptionInput) {
+    const title = input.title.trim();
+    const renewalPeriod = input.renewalPeriod.trim();
+    const startDate = input.startDate.trim();
+    const renewalDate = input.renewalDate.trim();
+    if (!title || !renewalPeriod || !startDate || !renewalDate || !Number.isFinite(input.cost) || input.cost < 0) {
+      return null;
+    }
+
+    const data = await this.read();
+    const supplierId = input.supplierId && data.librarySuppliers.some((supplier) => supplier.id === input.supplierId) ? input.supplierId : null;
+    const budgetId = input.budgetId && data.libraryBudgets.some((budget) => budget.id === input.budgetId) ? input.budgetId : null;
+
+    const subscription: LibrarySubscriptionRecord = {
+      id: `library-subscription-${Date.now()}`,
+      title,
+      supplierId,
+      budgetId,
+      cost: input.cost,
+      renewalPeriod,
+      startDate,
+      renewalDate,
+      status: input.status,
+      notes: input.notes.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.librarySubscriptions.push(subscription);
+    await this.write(data);
+    return subscription;
+  }
+
+  async updateLibrarySubscription(subscriptionId: string, input: LibrarySubscriptionInput) {
+    const title = input.title.trim();
+    const renewalPeriod = input.renewalPeriod.trim();
+    const startDate = input.startDate.trim();
+    const renewalDate = input.renewalDate.trim();
+    if (!title || !renewalPeriod || !startDate || !renewalDate || !Number.isFinite(input.cost) || input.cost < 0) {
+      return null;
+    }
+
+    const data = await this.read();
+    const subscriptionIndex = data.librarySubscriptions.findIndex((subscription) => subscription.id === subscriptionId);
+    if (subscriptionIndex === -1) {
+      return null;
+    }
+    const supplierId = input.supplierId && data.librarySuppliers.some((supplier) => supplier.id === input.supplierId) ? input.supplierId : null;
+    const budgetId = input.budgetId && data.libraryBudgets.some((budget) => budget.id === input.budgetId) ? input.budgetId : null;
+
+    const updatedSubscription: LibrarySubscriptionRecord = {
+      ...data.librarySubscriptions[subscriptionIndex],
+      title,
+      supplierId,
+      budgetId,
+      cost: input.cost,
+      renewalPeriod,
+      startDate,
+      renewalDate,
+      status: input.status,
+      notes: input.notes.trim(),
+    };
+
+    data.librarySubscriptions[subscriptionIndex] = updatedSubscription;
+    await this.write(data);
+    return updatedSubscription;
+  }
+
+  async deleteLibrarySubscription(subscriptionId: string) {
+    const data = await this.read();
+    if (!data.librarySubscriptions.some((subscription) => subscription.id === subscriptionId)) {
+      return false;
+    }
+
+    data.librarySubscriptions = data.librarySubscriptions.filter((subscription) => subscription.id !== subscriptionId);
+    await this.write(data);
+    return true;
+  }
+
   protected formatDisplayDate(date: Date) {
     return new Intl.DateTimeFormat('en-ZA', {
       day: '2-digit',
@@ -4957,6 +5268,10 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryResources,
       libraryCheckouts,
       libraryHolds,
+      librarySuppliers,
+      libraryBudgets,
+      libraryOrders,
+      librarySubscriptions,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -4978,6 +5293,10 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryResources'),
       this.readCollection('libraryCheckouts'),
       this.readCollection('libraryHolds'),
+      this.readCollection('librarySuppliers'),
+      this.readCollection('libraryBudgets'),
+      this.readCollection('libraryOrders'),
+      this.readCollection('librarySubscriptions'),
     ]);
 
     const hasStoredCollections = [
@@ -5000,6 +5319,10 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryResources,
       libraryCheckouts,
       libraryHolds,
+      librarySuppliers,
+      libraryBudgets,
+      libraryOrders,
+      librarySubscriptions,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -5034,6 +5357,10 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryResources,
       libraryCheckouts,
       libraryHolds,
+      librarySuppliers,
+      libraryBudgets,
+      libraryOrders,
+      librarySubscriptions,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,

@@ -42,6 +42,16 @@ import {
   InterlibraryLoanRequestRecord,
   InterlibraryLoanStatus,
   InterlibraryNetworkSearchResult,
+  LibrarySupplierInput,
+  LibrarySupplierRecord,
+  LibraryBudgetInput,
+  LibraryBudgetRecord,
+  LibraryOrderInput,
+  LibraryOrderRecord,
+  LibraryOrderStatus,
+  LibrarySubscriptionInput,
+  LibrarySubscriptionRecord,
+  LibrarySubscriptionStatus,
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
@@ -531,6 +541,50 @@ type LibraryResourceFormControls = {
 };
 
 type LibraryResourceFormGroup = FormGroup<LibraryResourceFormControls>;
+
+// Acquisitions form groups below — supplierId/budgetId are plain string controls where '' means
+// "none selected" (collapsed to null when building the input), simpler than a FormControl<string
+// | null> for a plain <select>, which always emits a string value anyway.
+type LibrarySupplierFormControls = {
+  name: FormControl<string>;
+  contactName: FormControl<string>;
+  email: FormControl<string>;
+  phone: FormControl<string>;
+  notes: FormControl<string>;
+};
+type LibrarySupplierFormGroup = FormGroup<LibrarySupplierFormControls>;
+
+type LibraryBudgetFormControls = {
+  label: FormControl<string>;
+  allocatedAmount: FormControl<number>;
+  notes: FormControl<string>;
+};
+type LibraryBudgetFormGroup = FormGroup<LibraryBudgetFormControls>;
+
+type LibraryOrderFormControls = {
+  title: FormControl<string>;
+  supplierId: FormControl<string>;
+  budgetId: FormControl<string>;
+  quantity: FormControl<number>;
+  unitCost: FormControl<number>;
+  status: FormControl<LibraryOrderStatus>;
+  orderedOn: FormControl<string>;
+  notes: FormControl<string>;
+};
+type LibraryOrderFormGroup = FormGroup<LibraryOrderFormControls>;
+
+type LibrarySubscriptionFormControls = {
+  title: FormControl<string>;
+  supplierId: FormControl<string>;
+  budgetId: FormControl<string>;
+  cost: FormControl<number>;
+  renewalPeriod: FormControl<string>;
+  startDate: FormControl<string>;
+  renewalDate: FormControl<string>;
+  status: FormControl<LibrarySubscriptionStatus>;
+  notes: FormControl<string>;
+};
+type LibrarySubscriptionFormGroup = FormGroup<LibrarySubscriptionFormControls>;
 
 /** Best-effort "First Last" display name derived from the logged-in username/email,
  *  used when there's no richer profile name available for this account yet. */
@@ -6783,6 +6837,248 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   </div>
                 </div>
               </section>
+
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Acquisitions — Suppliers</p>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLibrarySupplierForm()">Add Supplier</button>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row training-provider-table-head">
+                    <span>Name</span>
+                    <span>Contact</span>
+                    <span>Email</span>
+                    <span>Phone</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (supplier of managerData.librarySuppliers(); track supplier.id) {
+                    <article class="training-provider-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ supplier.name[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Name</div>
+                          <div class="training-provider-name">{{ supplier.name }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Contact</div>
+                        <span>{{ supplier.contactName || '—' }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Email</div>
+                        <span>{{ supplier.email || '—' }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Phone</div>
+                        <span>{{ supplier.phone || '—' }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibrarySupplierEditor(supplier)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibrarySupplier(supplier)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No suppliers added yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Acquisitions — Budgets</p>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLibraryBudgetForm()">Add Budget</button>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row training-provider-table-head">
+                    <span>Label</span>
+                    <span>Allocated</span>
+                    <span>Spent</span>
+                    <span>Remaining</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (budget of managerData.libraryBudgets(); track budget.id) {
+                    <article class="training-provider-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ budget.label[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Label</div>
+                          <div class="training-provider-name">{{ budget.label }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Allocated</div>
+                        <span>R{{ budget.allocatedAmount }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Spent</div>
+                        <span>R{{ libraryBudgetSpend(budget) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Remaining</div>
+                        <span class="provider-status-pill" [class.provider-status-pill-active]="budget.allocatedAmount - libraryBudgetSpend(budget) >= 0" [class.provider-status-pill-expired]="budget.allocatedAmount - libraryBudgetSpend(budget) < 0">
+                          R{{ budget.allocatedAmount - libraryBudgetSpend(budget) }}
+                        </span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibraryBudgetEditor(budget)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryBudget(budget)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No budgets added yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Acquisitions — Orders</p>
+                  <button type="button" class="admin-secondary-btn" [disabled]="!managerData.librarySuppliers().length" (click)="openAddLibraryOrderForm()">Add Order</button>
+                </div>
+                @if (!managerData.librarySuppliers().length) {
+                  <p class="admin-field-hint">Add a supplier first before creating an order.</p>
+                }
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row library-acquisition-row training-provider-table-head">
+                    <span>Title</span>
+                    <span>Supplier</span>
+                    <span>Qty</span>
+                    <span>Unit Cost</span>
+                    <span>Total</span>
+                    <span>Status</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (order of managerData.libraryOrders(); track order.id) {
+                    <article class="training-provider-row library-acquisition-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ order.title[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Title</div>
+                          <div class="training-provider-name">{{ order.title }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Supplier</div>
+                        <span>{{ librarySupplierName(order.supplierId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Qty</div>
+                        <span>{{ order.quantity }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Unit Cost</div>
+                        <span>R{{ order.unitCost }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Total</div>
+                        <span>R{{ libraryOrderTotalCost(order) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Status</div>
+                        <span class="provider-status-pill"
+                          [class.provider-status-pill-active]="order.status === 'received'"
+                          [class.provider-status-pill-pending]="order.status === 'ordered'"
+                          [class.provider-status-pill-expired]="order.status === 'cancelled'">
+                          {{ order.status }}
+                        </span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibraryOrderEditor(order)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryOrder(order)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No orders added yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+
+              <section class="admin-section-card">
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Acquisitions — Subscriptions</p>
+                  <button type="button" class="admin-secondary-btn" (click)="openAddLibrarySubscriptionForm()">Add Subscription</button>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row library-acquisition-row training-provider-table-head">
+                    <span>Title</span>
+                    <span>Supplier</span>
+                    <span>Cost</span>
+                    <span>Renewal Period</span>
+                    <span>Renewal Date</span>
+                    <span>Status</span>
+                    <span>Actions</span>
+                  </div>
+
+                  <div class="training-provider-list">
+                  @for (subscription of managerData.librarySubscriptions(); track subscription.id) {
+                    <article class="training-provider-row library-acquisition-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <span class="training-provider-avatar" aria-hidden="true">{{ subscription.title[0] }}</span>
+                        <div>
+                          <div class="admin-user-field-label">Title</div>
+                          <div class="training-provider-name">{{ subscription.title }}</div>
+                        </div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Supplier</div>
+                        <span>{{ librarySupplierName(subscription.supplierId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Cost</div>
+                        <span>R{{ subscription.cost }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Renewal Period</div>
+                        <span>{{ subscription.renewalPeriod }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Renewal Date</div>
+                        <span>{{ subscription.renewalDate }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Status</div>
+                        <span class="provider-status-pill"
+                          [class.provider-status-pill-active]="subscription.status === 'active'"
+                          [class.provider-status-pill-expired]="subscription.status === 'expired' || subscription.status === 'cancelled'">
+                          {{ subscription.status }}
+                        </span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openLibrarySubscriptionEditor(subscription)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibrarySubscription(subscription)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No subscriptions added yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
             </section>
 
             <library-barcode-scanner
@@ -6825,6 +7121,306 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                 </section>
               </div>
             }
+
+            @if (showAddLibrarySupplierModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibrarySupplierForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-supplier-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-library-supplier-title">Add Supplier</h2>
+                  </div>
+                  @if (librarySupplierFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibrarySupplierForm" (ngSubmit)="saveNewLibrarySupplier()">
+                    <ng-container [ngTemplateOutlet]="librarySupplierFormFields" [ngTemplateOutletContext]="{ form: addLibrarySupplierForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibrarySupplierForm.invalid">Save supplier</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibrarySupplierForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibrarySupplierId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibrarySupplierEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-supplier-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-supplier-title">Edit Supplier</h2>
+                  </div>
+                  @if (librarySupplierFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="librarySupplierEditForm" (ngSubmit)="saveLibrarySupplierEdit()">
+                    <ng-container [ngTemplateOutlet]="librarySupplierFormFields" [ngTemplateOutletContext]="{ form: librarySupplierEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="librarySupplierEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibrarySupplierEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #librarySupplierFormFields let-form="form">
+              <label>
+                Name
+                <input type="text" [formControl]="form.controls.name" />
+              </label>
+              <label>
+                Contact Name
+                <input type="text" [formControl]="form.controls.contactName" />
+              </label>
+              <label>
+                Email
+                <input type="email" [formControl]="form.controls.email" />
+              </label>
+              <label>
+                Phone
+                <input type="tel" [formControl]="form.controls.phone" />
+              </label>
+              <label class="admin-edit-form-span-2">
+                Notes
+                <input type="text" [formControl]="form.controls.notes" />
+              </label>
+            </ng-template>
+
+            @if (showAddLibraryBudgetModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibraryBudgetForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-budget-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-library-budget-title">Add Budget</h2>
+                  </div>
+                  @if (libraryBudgetFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibraryBudgetForm" (ngSubmit)="saveNewLibraryBudget()">
+                    <ng-container [ngTemplateOutlet]="libraryBudgetFormFields" [ngTemplateOutletContext]="{ form: addLibraryBudgetForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibraryBudgetForm.invalid">Save budget</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibraryBudgetForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibraryBudgetId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibraryBudgetEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-budget-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-budget-title">Edit Budget</h2>
+                  </div>
+                  @if (libraryBudgetFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="libraryBudgetEditForm" (ngSubmit)="saveLibraryBudgetEdit()">
+                    <ng-container [ngTemplateOutlet]="libraryBudgetFormFields" [ngTemplateOutletContext]="{ form: libraryBudgetEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="libraryBudgetEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryBudgetEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #libraryBudgetFormFields let-form="form">
+              <label>
+                Label
+                <input type="text" [formControl]="form.controls.label" />
+              </label>
+              <label>
+                Allocated Amount (R)
+                <input type="number" min="0" step="0.01" [formControl]="form.controls.allocatedAmount" />
+              </label>
+              <label class="admin-edit-form-span-2">
+                Notes
+                <input type="text" [formControl]="form.controls.notes" />
+              </label>
+            </ng-template>
+
+            @if (showAddLibraryOrderModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibraryOrderForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-order-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-library-order-title">Add Order</h2>
+                  </div>
+                  @if (libraryOrderFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibraryOrderForm" (ngSubmit)="saveNewLibraryOrder()">
+                    <ng-container [ngTemplateOutlet]="libraryOrderFormFields" [ngTemplateOutletContext]="{ form: addLibraryOrderForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibraryOrderForm.invalid">Save order</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibraryOrderForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibraryOrderId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibraryOrderEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-order-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-order-title">Edit Order</h2>
+                  </div>
+                  @if (libraryOrderFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="libraryOrderEditForm" (ngSubmit)="saveLibraryOrderEdit()">
+                    <ng-container [ngTemplateOutlet]="libraryOrderFormFields" [ngTemplateOutletContext]="{ form: libraryOrderEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="libraryOrderEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryOrderEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #libraryOrderFormFields let-form="form">
+              <label>
+                Title
+                <input type="text" [formControl]="form.controls.title" />
+              </label>
+              <label>
+                Supplier
+                <select [formControl]="form.controls.supplierId">
+                  <option value="" disabled>-- Select a supplier --</option>
+                  @for (supplier of managerData.librarySuppliers(); track supplier.id) {
+                    <option [value]="supplier.id">{{ supplier.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Budget
+                <select [formControl]="form.controls.budgetId">
+                  <option value="">-- None --</option>
+                  @for (budget of managerData.libraryBudgets(); track budget.id) {
+                    <option [value]="budget.id">{{ budget.label }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Quantity
+                <input type="number" min="1" [formControl]="form.controls.quantity" />
+              </label>
+              <label>
+                Unit Cost (R)
+                <input type="number" min="0" step="0.01" [formControl]="form.controls.unitCost" />
+              </label>
+              <label>
+                Status
+                <select [formControl]="form.controls.status">
+                  <option value="ordered">Ordered</option>
+                  <option value="received">Received</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </label>
+              <label>
+                Ordered On
+                <input type="date" [formControl]="form.controls.orderedOn" />
+              </label>
+              <label class="admin-edit-form-span-2">
+                Notes
+                <input type="text" [formControl]="form.controls.notes" />
+              </label>
+            </ng-template>
+
+            @if (showAddLibrarySubscriptionModal()) {
+              <div class="admin-modal-backdrop" (click)="closeAddLibrarySubscriptionForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-add-library-subscription-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-add-library-subscription-title">Add Subscription</h2>
+                  </div>
+                  @if (librarySubscriptionFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="addLibrarySubscriptionForm" (ngSubmit)="saveNewLibrarySubscription()">
+                    <ng-container [ngTemplateOutlet]="librarySubscriptionFormFields" [ngTemplateOutletContext]="{ form: addLibrarySubscriptionForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="addLibrarySubscriptionForm.invalid">Save subscription</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeAddLibrarySubscriptionForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            @if (editingLibrarySubscriptionId()) {
+              <div class="admin-modal-backdrop" (click)="cancelLibrarySubscriptionEdit()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-subscription-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-edit-library-subscription-title">Edit Subscription</h2>
+                  </div>
+                  @if (librarySubscriptionFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="librarySubscriptionEditForm" (ngSubmit)="saveLibrarySubscriptionEdit()">
+                    <ng-container [ngTemplateOutlet]="librarySubscriptionFormFields" [ngTemplateOutletContext]="{ form: librarySubscriptionEditForm }"></ng-container>
+                    <div class="admin-form-actions">
+                      <button type="submit" class="admin-primary-btn" [disabled]="librarySubscriptionEditForm.invalid">Save changes</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibrarySubscriptionEdit()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
+
+            <ng-template #librarySubscriptionFormFields let-form="form">
+              <label>
+                Title
+                <input type="text" [formControl]="form.controls.title" />
+              </label>
+              <label>
+                Supplier
+                <select [formControl]="form.controls.supplierId">
+                  <option value="">-- None --</option>
+                  @for (supplier of managerData.librarySuppliers(); track supplier.id) {
+                    <option [value]="supplier.id">{{ supplier.name }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Budget
+                <select [formControl]="form.controls.budgetId">
+                  <option value="">-- None --</option>
+                  @for (budget of managerData.libraryBudgets(); track budget.id) {
+                    <option [value]="budget.id">{{ budget.label }}</option>
+                  }
+                </select>
+              </label>
+              <label>
+                Cost (R)
+                <input type="number" min="0" step="0.01" [formControl]="form.controls.cost" />
+              </label>
+              <label>
+                Renewal Period
+                <input type="text" [formControl]="form.controls.renewalPeriod" placeholder="e.g. Annual, Monthly" />
+              </label>
+              <label>
+                Start Date
+                <input type="date" [formControl]="form.controls.startDate" />
+              </label>
+              <label>
+                Renewal Date
+                <input type="date" [formControl]="form.controls.renewalDate" />
+              </label>
+              <label>
+                Status
+                <select [formControl]="form.controls.status">
+                  <option value="active">Active</option>
+                  <option value="cancelled">Cancelled</option>
+                  <option value="expired">Expired</option>
+                </select>
+              </label>
+              <label class="admin-edit-form-span-2">
+                Notes
+                <input type="text" [formControl]="form.controls.notes" />
+              </label>
+            </ng-template>
 
             @if (showAddLibraryResourceModal()) {
               <div class="admin-modal-backdrop" (click)="closeAddLibraryResourceForm()">
@@ -11984,6 +12580,10 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
 
     .library-checkout-active-row {
       grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.3fr);
+    }
+
+    .library-acquisition-row {
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.7fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.1fr);
     }
 
     .library-resource-row {
@@ -19357,6 +19957,32 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly myInterlibraryLoanRequests = computed(() => this.managerData.interlibraryLoanRequests().filter((request) => request.callerRole === 'borrower'));
   readonly incomingInterlibraryLoanRequests = computed(() => this.managerData.interlibraryLoanRequests().filter((request) => request.callerRole === 'lender'));
 
+  // Acquisitions — same add/edit-modal pattern as Training Providers/Programmes above, just
+  // four parallel small directories instead of one.
+  readonly addLibrarySupplierForm = this.createLibrarySupplierForm();
+  readonly librarySupplierEditForm = this.createLibrarySupplierForm();
+  readonly showAddLibrarySupplierModal = signal(false);
+  readonly editingLibrarySupplierId = signal<string | null>(null);
+  readonly librarySupplierFormError = signal('');
+
+  readonly addLibraryBudgetForm = this.createLibraryBudgetForm();
+  readonly libraryBudgetEditForm = this.createLibraryBudgetForm();
+  readonly showAddLibraryBudgetModal = signal(false);
+  readonly editingLibraryBudgetId = signal<string | null>(null);
+  readonly libraryBudgetFormError = signal('');
+
+  readonly addLibraryOrderForm = this.createLibraryOrderForm();
+  readonly libraryOrderEditForm = this.createLibraryOrderForm();
+  readonly showAddLibraryOrderModal = signal(false);
+  readonly editingLibraryOrderId = signal<string | null>(null);
+  readonly libraryOrderFormError = signal('');
+
+  readonly addLibrarySubscriptionForm = this.createLibrarySubscriptionForm();
+  readonly librarySubscriptionEditForm = this.createLibrarySubscriptionForm();
+  readonly showAddLibrarySubscriptionModal = signal(false);
+  readonly editingLibrarySubscriptionId = signal<string | null>(null);
+  readonly librarySubscriptionFormError = signal('');
+
   readonly libraryCatalogSearchQuery = signal('');
   readonly filteredLibraryCatalog = computed(() => {
     const query = this.libraryCatalogSearchQuery().trim().toLowerCase();
@@ -21694,6 +22320,417 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     this.barcodeScanFeedback.set('');
     this.closeBarcodeScanner();
     this.openLibraryResourceEditor(match);
+  }
+
+  // Acquisitions — display helpers shared across the Suppliers/Budgets/Orders/Subscriptions
+  // sections below.
+  librarySupplierName(supplierId: string | null): string {
+    if (!supplierId) {
+      return '—';
+    }
+    const supplier = this.managerData.librarySuppliers().find((entry) => entry.id === supplierId);
+    return supplier ? supplier.name : 'Unknown supplier';
+  }
+
+  libraryBudgetLabel(budgetId: string | null): string {
+    if (!budgetId) {
+      return '—';
+    }
+    const budget = this.managerData.libraryBudgets().find((entry) => entry.id === budgetId);
+    return budget ? budget.label : 'Unknown budget';
+  }
+
+  libraryOrderTotalCost(order: LibraryOrderRecord): number {
+    return order.quantity * order.unitCost;
+  }
+
+  // Never stored (see LibraryBudgetRecord's own comment) — summed from every non-cancelled order
+  // and every active subscription that references this budget.
+  libraryBudgetSpend(budget: LibraryBudgetRecord): number {
+    const orderSpend = this.managerData.libraryOrders()
+      .filter((order) => order.budgetId === budget.id && order.status !== 'cancelled')
+      .reduce((total, order) => total + this.libraryOrderTotalCost(order), 0);
+    const subscriptionSpend = this.managerData.librarySubscriptions()
+      .filter((subscription) => subscription.budgetId === budget.id && subscription.status === 'active')
+      .reduce((total, subscription) => total + subscription.cost, 0);
+    return orderSpend + subscriptionSpend;
+  }
+
+  // ── Suppliers ──────────────────────────────────────────────────────────
+  private createLibrarySupplierForm(): LibrarySupplierFormGroup {
+    return new FormGroup<LibrarySupplierFormControls>({
+      name: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      contactName: new FormControl('', { nonNullable: true }),
+      email: new FormControl('', { nonNullable: true }),
+      phone: new FormControl('', { nonNullable: true }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLibrarySupplierInputFromForm(form: LibrarySupplierFormGroup): LibrarySupplierInput {
+    const value = form.getRawValue();
+    return { name: value.name, contactName: value.contactName.trim(), email: value.email.trim(), phone: value.phone.trim(), notes: value.notes.trim() };
+  }
+
+  openAddLibrarySupplierForm() {
+    this.addLibrarySupplierForm.reset({ name: '', contactName: '', email: '', phone: '', notes: '' });
+    this.librarySupplierFormError.set('');
+    this.showAddLibrarySupplierModal.set(true);
+  }
+
+  closeAddLibrarySupplierForm() {
+    this.showAddLibrarySupplierModal.set(false);
+  }
+
+  async saveNewLibrarySupplier() {
+    if (this.addLibrarySupplierForm.invalid) {
+      this.addLibrarySupplierForm.markAllAsTouched();
+      return;
+    }
+
+    this.librarySupplierFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibrarySupplier(this.buildLibrarySupplierInputFromForm(this.addLibrarySupplierForm)));
+      this.closeAddLibrarySupplierForm();
+    } catch (error: any) {
+      this.librarySupplierFormError.set(error?.error?.message || 'Could not save this supplier. Please check your connection and try again.');
+    }
+  }
+
+  openLibrarySupplierEditor(supplier: LibrarySupplierRecord) {
+    this.librarySupplierEditForm.setValue({ name: supplier.name, contactName: supplier.contactName, email: supplier.email, phone: supplier.phone, notes: supplier.notes });
+    this.librarySupplierFormError.set('');
+    this.editingLibrarySupplierId.set(supplier.id);
+  }
+
+  cancelLibrarySupplierEdit() {
+    this.editingLibrarySupplierId.set(null);
+  }
+
+  async saveLibrarySupplierEdit() {
+    const supplierId = this.editingLibrarySupplierId();
+    if (!supplierId || this.librarySupplierEditForm.invalid) {
+      this.librarySupplierEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.librarySupplierFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibrarySupplier(supplierId, this.buildLibrarySupplierInputFromForm(this.librarySupplierEditForm)));
+      this.cancelLibrarySupplierEdit();
+    } catch (error: any) {
+      this.librarySupplierFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibrarySupplier(supplier: LibrarySupplierRecord) {
+    const shouldDelete = confirm(`Remove "${supplier.name}" from the supplier directory?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibrarySupplier(supplier.id));
+      if (this.editingLibrarySupplierId() === supplier.id) {
+        this.cancelLibrarySupplierEdit();
+      }
+    } catch (error: any) {
+      alert(error?.error?.message || `Failed to remove "${supplier.name}". Please check your connection and try again.`);
+    }
+  }
+
+  // ── Budgets ────────────────────────────────────────────────────────────
+  private createLibraryBudgetForm(): LibraryBudgetFormGroup {
+    return new FormGroup<LibraryBudgetFormControls>({
+      label: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      allocatedAmount: new FormControl(0, { nonNullable: true, validators: [Validators.required, Validators.min(0)] }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLibraryBudgetInputFromForm(form: LibraryBudgetFormGroup): LibraryBudgetInput {
+    const value = form.getRawValue();
+    return { label: value.label, allocatedAmount: Number(value.allocatedAmount), notes: value.notes.trim() };
+  }
+
+  openAddLibraryBudgetForm() {
+    this.addLibraryBudgetForm.reset({ label: '', allocatedAmount: 0, notes: '' });
+    this.libraryBudgetFormError.set('');
+    this.showAddLibraryBudgetModal.set(true);
+  }
+
+  closeAddLibraryBudgetForm() {
+    this.showAddLibraryBudgetModal.set(false);
+  }
+
+  async saveNewLibraryBudget() {
+    if (this.addLibraryBudgetForm.invalid) {
+      this.addLibraryBudgetForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryBudgetFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibraryBudget(this.buildLibraryBudgetInputFromForm(this.addLibraryBudgetForm)));
+      this.closeAddLibraryBudgetForm();
+    } catch (error: any) {
+      this.libraryBudgetFormError.set(error?.error?.message || 'Could not save this budget. Please check your connection and try again.');
+    }
+  }
+
+  openLibraryBudgetEditor(budget: LibraryBudgetRecord) {
+    this.libraryBudgetEditForm.setValue({ label: budget.label, allocatedAmount: budget.allocatedAmount, notes: budget.notes });
+    this.libraryBudgetFormError.set('');
+    this.editingLibraryBudgetId.set(budget.id);
+  }
+
+  cancelLibraryBudgetEdit() {
+    this.editingLibraryBudgetId.set(null);
+  }
+
+  async saveLibraryBudgetEdit() {
+    const budgetId = this.editingLibraryBudgetId();
+    if (!budgetId || this.libraryBudgetEditForm.invalid) {
+      this.libraryBudgetEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryBudgetFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibraryBudget(budgetId, this.buildLibraryBudgetInputFromForm(this.libraryBudgetEditForm)));
+      this.cancelLibraryBudgetEdit();
+    } catch (error: any) {
+      this.libraryBudgetFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibraryBudget(budget: LibraryBudgetRecord) {
+    const shouldDelete = confirm(`Remove the "${budget.label}" budget?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryBudget(budget.id));
+      if (this.editingLibraryBudgetId() === budget.id) {
+        this.cancelLibraryBudgetEdit();
+      }
+    } catch (error: any) {
+      alert(error?.error?.message || `Failed to remove the "${budget.label}" budget. Please check your connection and try again.`);
+    }
+  }
+
+  // ── Orders ─────────────────────────────────────────────────────────────
+  private createLibraryOrderForm(): LibraryOrderFormGroup {
+    return new FormGroup<LibraryOrderFormControls>({
+      title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      supplierId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      budgetId: new FormControl('', { nonNullable: true }),
+      quantity: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
+      unitCost: new FormControl(0, { nonNullable: true, validators: [Validators.required, Validators.min(0)] }),
+      status: new FormControl<LibraryOrderStatus>('ordered', { nonNullable: true, validators: [Validators.required] }),
+      orderedOn: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLibraryOrderInputFromForm(form: LibraryOrderFormGroup): LibraryOrderInput {
+    const value = form.getRawValue();
+    return {
+      title: value.title,
+      supplierId: value.supplierId,
+      budgetId: value.budgetId || null,
+      quantity: Number(value.quantity),
+      unitCost: Number(value.unitCost),
+      status: value.status,
+      orderedOn: value.orderedOn,
+      notes: value.notes.trim(),
+    };
+  }
+
+  openAddLibraryOrderForm() {
+    this.addLibraryOrderForm.reset({ title: '', supplierId: '', budgetId: '', quantity: 1, unitCost: 0, status: 'ordered', orderedOn: this.libraryDateString(0), notes: '' });
+    this.libraryOrderFormError.set('');
+    this.showAddLibraryOrderModal.set(true);
+  }
+
+  closeAddLibraryOrderForm() {
+    this.showAddLibraryOrderModal.set(false);
+  }
+
+  async saveNewLibraryOrder() {
+    if (this.addLibraryOrderForm.invalid) {
+      this.addLibraryOrderForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryOrderFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibraryOrder(this.buildLibraryOrderInputFromForm(this.addLibraryOrderForm)));
+      this.closeAddLibraryOrderForm();
+    } catch (error: any) {
+      this.libraryOrderFormError.set(error?.error?.message || 'Could not save this order. Please check your connection and try again.');
+    }
+  }
+
+  openLibraryOrderEditor(order: LibraryOrderRecord) {
+    this.libraryOrderEditForm.setValue({
+      title: order.title,
+      supplierId: order.supplierId,
+      budgetId: order.budgetId ?? '',
+      quantity: order.quantity,
+      unitCost: order.unitCost,
+      status: order.status,
+      orderedOn: order.orderedOn,
+      notes: order.notes,
+    });
+    this.libraryOrderFormError.set('');
+    this.editingLibraryOrderId.set(order.id);
+  }
+
+  cancelLibraryOrderEdit() {
+    this.editingLibraryOrderId.set(null);
+  }
+
+  async saveLibraryOrderEdit() {
+    const orderId = this.editingLibraryOrderId();
+    if (!orderId || this.libraryOrderEditForm.invalid) {
+      this.libraryOrderEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.libraryOrderFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibraryOrder(orderId, this.buildLibraryOrderInputFromForm(this.libraryOrderEditForm)));
+      this.cancelLibraryOrderEdit();
+    } catch (error: any) {
+      this.libraryOrderFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibraryOrder(order: LibraryOrderRecord) {
+    const shouldDelete = confirm(`Remove the order for "${order.title}"?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryOrder(order.id));
+      if (this.editingLibraryOrderId() === order.id) {
+        this.cancelLibraryOrderEdit();
+      }
+    } catch {
+      alert(`Failed to remove the order for "${order.title}". Please check your connection and try again.`);
+    }
+  }
+
+  // ── Subscriptions ──────────────────────────────────────────────────────
+  private createLibrarySubscriptionForm(): LibrarySubscriptionFormGroup {
+    return new FormGroup<LibrarySubscriptionFormControls>({
+      title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      supplierId: new FormControl('', { nonNullable: true }),
+      budgetId: new FormControl('', { nonNullable: true }),
+      cost: new FormControl(0, { nonNullable: true, validators: [Validators.required, Validators.min(0)] }),
+      renewalPeriod: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      startDate: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      renewalDate: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      status: new FormControl<LibrarySubscriptionStatus>('active', { nonNullable: true, validators: [Validators.required] }),
+      notes: new FormControl('', { nonNullable: true }),
+    });
+  }
+
+  private buildLibrarySubscriptionInputFromForm(form: LibrarySubscriptionFormGroup): LibrarySubscriptionInput {
+    const value = form.getRawValue();
+    return {
+      title: value.title,
+      supplierId: value.supplierId || null,
+      budgetId: value.budgetId || null,
+      cost: Number(value.cost),
+      renewalPeriod: value.renewalPeriod.trim(),
+      startDate: value.startDate,
+      renewalDate: value.renewalDate,
+      status: value.status,
+      notes: value.notes.trim(),
+    };
+  }
+
+  openAddLibrarySubscriptionForm() {
+    this.addLibrarySubscriptionForm.reset({
+      title: '', supplierId: '', budgetId: '', cost: 0, renewalPeriod: '', startDate: this.libraryDateString(0), renewalDate: this.libraryDateString(365), status: 'active', notes: '',
+    });
+    this.librarySubscriptionFormError.set('');
+    this.showAddLibrarySubscriptionModal.set(true);
+  }
+
+  closeAddLibrarySubscriptionForm() {
+    this.showAddLibrarySubscriptionModal.set(false);
+  }
+
+  async saveNewLibrarySubscription() {
+    if (this.addLibrarySubscriptionForm.invalid) {
+      this.addLibrarySubscriptionForm.markAllAsTouched();
+      return;
+    }
+
+    this.librarySubscriptionFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibrarySubscription(this.buildLibrarySubscriptionInputFromForm(this.addLibrarySubscriptionForm)));
+      this.closeAddLibrarySubscriptionForm();
+    } catch (error: any) {
+      this.librarySubscriptionFormError.set(error?.error?.message || 'Could not save this subscription. Please check your connection and try again.');
+    }
+  }
+
+  openLibrarySubscriptionEditor(subscription: LibrarySubscriptionRecord) {
+    this.librarySubscriptionEditForm.setValue({
+      title: subscription.title,
+      supplierId: subscription.supplierId ?? '',
+      budgetId: subscription.budgetId ?? '',
+      cost: subscription.cost,
+      renewalPeriod: subscription.renewalPeriod,
+      startDate: subscription.startDate,
+      renewalDate: subscription.renewalDate,
+      status: subscription.status,
+      notes: subscription.notes,
+    });
+    this.librarySubscriptionFormError.set('');
+    this.editingLibrarySubscriptionId.set(subscription.id);
+  }
+
+  cancelLibrarySubscriptionEdit() {
+    this.editingLibrarySubscriptionId.set(null);
+  }
+
+  async saveLibrarySubscriptionEdit() {
+    const subscriptionId = this.editingLibrarySubscriptionId();
+    if (!subscriptionId || this.librarySubscriptionEditForm.invalid) {
+      this.librarySubscriptionEditForm.markAllAsTouched();
+      return;
+    }
+
+    this.librarySubscriptionFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.updateLibrarySubscription(subscriptionId, this.buildLibrarySubscriptionInputFromForm(this.librarySubscriptionEditForm)));
+      this.cancelLibrarySubscriptionEdit();
+    } catch (error: any) {
+      this.librarySubscriptionFormError.set(error?.error?.message || 'Could not save these changes. Please check your connection and try again.');
+    }
+  }
+
+  async deleteLibrarySubscription(subscription: LibrarySubscriptionRecord) {
+    const shouldDelete = confirm(`Remove the "${subscription.title}" subscription?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibrarySubscription(subscription.id));
+      if (this.editingLibrarySubscriptionId() === subscription.id) {
+        this.cancelLibrarySubscriptionEdit();
+      }
+    } catch {
+      alert(`Failed to remove the "${subscription.title}" subscription. Please check your connection and try again.`);
+    }
   }
 
   private buildStudentInputFromForm(form: UserFormGroup): EnrollmentStudentInput {

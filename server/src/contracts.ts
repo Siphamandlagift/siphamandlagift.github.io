@@ -786,6 +786,77 @@ export type InterlibraryLoanRequestRecord = {
   notes: string;
 };
 
+// Acquisitions: an ordinary, entirely single-company set of flat directories — same shape/
+// reasoning as Training Providers/Programmes above, none of the cross-company or student-privacy
+// complexity interlibrary loans or circulation have. Purely financial/procurement records; no
+// student is ever referenced by any of these.
+export type LibrarySupplierRecord = {
+  id: string;
+  name: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibrarySupplierInput = Omit<LibrarySupplierRecord, 'id' | 'createdOn'>;
+
+// "Spent" against a budget is never stored here — it's always derived by summing the
+// LibraryOrderRecord/LibrarySubscriptionRecord entries that reference this budget's id (see
+// computeLibraryBudgetSpend in repository.ts), same "never store what's derivable" convention as
+// a book's available copies.
+export type LibraryBudgetRecord = {
+  id: string;
+  label: string;
+  allocatedAmount: number;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibraryBudgetInput = Omit<LibraryBudgetRecord, 'id' | 'createdOn'>;
+
+export type LibraryOrderStatus = 'ordered' | 'received' | 'cancelled';
+
+export type LibraryOrderRecord = {
+  id: string;
+  title: string;
+  supplierId: string;
+  // Optional — an order doesn't have to be drawn against a tracked budget.
+  budgetId: string | null;
+  quantity: number;
+  unitCost: number;
+  status: LibraryOrderStatus;
+  orderedOn: string;
+  receivedOn: string | null;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibraryOrderInput = Omit<LibraryOrderRecord, 'id' | 'receivedOn' | 'createdOn'>;
+
+export type LibrarySubscriptionStatus = 'active' | 'cancelled' | 'expired';
+
+// A recurring cost (a journal/database subscription), tracked separately from one-time
+// LibraryOrderRecords since it renews rather than completing.
+export type LibrarySubscriptionRecord = {
+  id: string;
+  title: string;
+  supplierId: string | null;
+  budgetId: string | null;
+  cost: number;
+  // Free text (e.g. "Annual", "Monthly") rather than a fixed enum — real subscription terms vary
+  // too much to usefully constrain, same reasoning as LibraryResourceRecord.language.
+  renewalPeriod: string;
+  startDate: string;
+  renewalDate: string;
+  status: LibrarySubscriptionStatus;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibrarySubscriptionInput = Omit<LibrarySubscriptionRecord, 'id' | 'createdOn'>;
+
 export type SuccessionDevelopmentAction = {
   id: string;
   description: string;
@@ -1192,6 +1263,10 @@ export type LmsDataStore = {
   libraryResources: LibraryResourceRecord[];
   libraryCheckouts: LibraryCheckoutRecord[];
   libraryHolds: LibraryHoldRecord[];
+  librarySuppliers: LibrarySupplierRecord[];
+  libraryBudgets: LibraryBudgetRecord[];
+  libraryOrders: LibraryOrderRecord[];
+  librarySubscriptions: LibrarySubscriptionRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1277,6 +1352,12 @@ export type LmsBootstrapResponse = {
   // Administrator only, same reasoning as libraryCheckouts above — a hold also names a specific
   // student, and there's no student-facing request/hold action in v1.
   libraryHolds: LibraryHoldRecord[];
+  // Acquisitions — a flat, ownerless, purely financial/procurement directory, same reasoning as
+  // trainingProviders/trainingProgrammes above: both admin and manager see the same full lists.
+  librarySuppliers: LibrarySupplierRecord[];
+  libraryBudgets: LibraryBudgetRecord[];
+  libraryOrders: LibraryOrderRecord[];
+  librarySubscriptions: LibrarySubscriptionRecord[];
 };
 
 export type StudentSnapshotResponse = {

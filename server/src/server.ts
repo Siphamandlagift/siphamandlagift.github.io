@@ -1269,6 +1269,46 @@ const libraryInterlibraryRequestInputSchema = z.object({
   borrowingStudentId: z.string().min(1),
 });
 
+// Acquisitions — same reasoning as trainingProviderInputSchema above, reused for both create and
+// update. supplierId/budgetId are collapsed to an explicit null for whichever is left out, same
+// convention as libraryResourceInputSchema's totalCopies/link.
+const librarySupplierInputSchema = z.object({
+  name: z.string().min(1),
+  contactName: z.string(),
+  email: z.string(),
+  phone: z.string(),
+  notes: z.string(),
+});
+
+const libraryBudgetInputSchema = z.object({
+  label: z.string().min(1),
+  allocatedAmount: z.number().min(0),
+  notes: z.string(),
+});
+
+const libraryOrderInputSchema = z.object({
+  title: z.string().min(1),
+  supplierId: z.string().min(1),
+  budgetId: z.string().nullable().optional(),
+  quantity: z.number().int().min(1),
+  unitCost: z.number().min(0),
+  status: z.enum(['ordered', 'received', 'cancelled']),
+  orderedOn: z.string().min(1),
+  notes: z.string(),
+}).transform((input) => ({ ...input, budgetId: input.budgetId ?? null }));
+
+const librarySubscriptionInputSchema = z.object({
+  title: z.string().min(1),
+  supplierId: z.string().nullable().optional(),
+  budgetId: z.string().nullable().optional(),
+  cost: z.number().min(0),
+  renewalPeriod: z.string().min(1),
+  startDate: z.string().min(1),
+  renewalDate: z.string().min(1),
+  status: z.enum(['active', 'cancelled', 'expired']),
+  notes: z.string(),
+}).transform((input) => ({ ...input, supplierId: input.supplierId ?? null, budgetId: input.budgetId ?? null }));
+
 const successionDevelopmentActionSchema = z.object({
   id: z.string().min(1),
   description: z.string(),
@@ -4662,6 +4702,194 @@ app.put('/api/library/interlibrary/requests/:requestId/cancel', requireAdministr
       return;
     }
     response.json(toInterlibraryLoanView(result, 'borrower'));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Acquisitions: a flat, admin-owned set of financial/procurement directories, same reasoning as
+// Training Providers above — admin-only writes, but both admin and manager see the lists (see
+// getBootstrap). The lists themselves ride along in GET /api/bootstrap — no dedicated list
+// routes here.
+app.post('/api/library/suppliers', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = librarySupplierInputSchema.parse(request.body);
+    const supplier = await repository.createLibrarySupplier(body);
+    if (!supplier) {
+      response.status(400).json({ message: 'A supplier name is required.' });
+      return;
+    }
+    response.status(201).json(supplier);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/suppliers/:supplierId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = librarySupplierInputSchema.parse(request.body);
+    const supplier = await repository.updateLibrarySupplier(request.params['supplierId'] as string, body);
+    if (!supplier) {
+      response.status(404).json({ message: 'Supplier not found.' });
+      return;
+    }
+    response.json(supplier);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/suppliers/:supplierId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.deleteLibrarySupplier(request.params['supplierId'] as string);
+    if (result.status === 'not-found') {
+      response.status(404).json({ message: 'Supplier not found.' });
+      return;
+    }
+    if (result.status === 'in-use') {
+      response.status(409).json({ message: 'This supplier is referenced by an order or subscription — remove those first.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/budgets', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryBudgetInputSchema.parse(request.body);
+    const budget = await repository.createLibraryBudget(body);
+    if (!budget) {
+      response.status(400).json({ message: 'A label and a non-negative allocated amount are required.' });
+      return;
+    }
+    response.status(201).json(budget);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/budgets/:budgetId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryBudgetInputSchema.parse(request.body);
+    const budget = await repository.updateLibraryBudget(request.params['budgetId'] as string, body);
+    if (!budget) {
+      response.status(404).json({ message: 'Budget not found.' });
+      return;
+    }
+    response.json(budget);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/budgets/:budgetId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.deleteLibraryBudget(request.params['budgetId'] as string);
+    if (result.status === 'not-found') {
+      response.status(404).json({ message: 'Budget not found.' });
+      return;
+    }
+    if (result.status === 'in-use') {
+      response.status(409).json({ message: 'This budget is referenced by an order or subscription — remove those first.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/orders', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryOrderInputSchema.parse(request.body);
+    const order = await repository.createLibraryOrder(body);
+    if (!order) {
+      response.status(400).json({ message: 'Title, a valid supplier, order date, quantity and unit cost are required.' });
+      return;
+    }
+    response.status(201).json(order);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/orders/:orderId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryOrderInputSchema.parse(request.body);
+    const order = await repository.updateLibraryOrder(request.params['orderId'] as string, body);
+    if (!order) {
+      response.status(404).json({ message: 'Order not found, or the title/supplier/date/quantity/unit cost fields were incomplete.' });
+      return;
+    }
+    response.json(order);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/orders/:orderId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLibraryOrder(request.params['orderId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Order not found.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/subscriptions', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = librarySubscriptionInputSchema.parse(request.body);
+    const subscription = await repository.createLibrarySubscription(body);
+    if (!subscription) {
+      response.status(400).json({ message: 'Title, renewal period, start date, renewal date and a non-negative cost are required.' });
+      return;
+    }
+    response.status(201).json(subscription);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/subscriptions/:subscriptionId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = librarySubscriptionInputSchema.parse(request.body);
+    const subscription = await repository.updateLibrarySubscription(request.params['subscriptionId'] as string, body);
+    if (!subscription) {
+      response.status(404).json({ message: 'Subscription not found, or the title/renewal period/dates/cost fields were incomplete.' });
+      return;
+    }
+    response.json(subscription);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/subscriptions/:subscriptionId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLibrarySubscription(request.params['subscriptionId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Subscription not found.' });
+      return;
+    }
+    response.status(204).end();
   } catch (error) {
     next(error);
   }

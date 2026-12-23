@@ -651,6 +651,68 @@ export type InterlibraryNetworkSearchResult = {
   availableCopies: number;
 };
 
+// Acquisitions: a flat, admin-owned, purely financial/procurement set of directories — no
+// student or cross-company complexity at all, unlike circulation/interlibrary loans above.
+export type LibrarySupplierRecord = {
+  id: string;
+  name: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibrarySupplierInput = Omit<LibrarySupplierRecord, 'id' | 'createdOn'>;
+
+// "Spent" against a budget is derived client-side (see AdminProfileComponent's own
+// libraryBudgetSpend) by summing orders/subscriptions that reference it — never stored here.
+export type LibraryBudgetRecord = {
+  id: string;
+  label: string;
+  allocatedAmount: number;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibraryBudgetInput = Omit<LibraryBudgetRecord, 'id' | 'createdOn'>;
+
+export type LibraryOrderStatus = 'ordered' | 'received' | 'cancelled';
+
+export type LibraryOrderRecord = {
+  id: string;
+  title: string;
+  supplierId: string;
+  budgetId: string | null;
+  quantity: number;
+  unitCost: number;
+  status: LibraryOrderStatus;
+  orderedOn: string;
+  receivedOn: string | null;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibraryOrderInput = Omit<LibraryOrderRecord, 'id' | 'receivedOn' | 'createdOn'>;
+
+export type LibrarySubscriptionStatus = 'active' | 'cancelled' | 'expired';
+
+export type LibrarySubscriptionRecord = {
+  id: string;
+  title: string;
+  supplierId: string | null;
+  budgetId: string | null;
+  cost: number;
+  renewalPeriod: string;
+  startDate: string;
+  renewalDate: string;
+  status: LibrarySubscriptionStatus;
+  notes: string;
+  createdOn: string;
+};
+
+export type LibrarySubscriptionInput = Omit<LibrarySubscriptionRecord, 'id' | 'createdOn'>;
+
 export type SuccessionDevelopmentAction = {
   id: string;
   description: string;
@@ -853,6 +915,12 @@ export class TrainingManagerDataService {
   // loadInterlibraryLoanRequests) since listing these means reading other companies' own data,
   // not just this company's own document.
   private readonly interlibraryLoanRequestsSignal = signal<InterlibraryLoanRequestRecord[]>([]);
+  // Acquisitions — flat, ownerless directories, same "both roles see it all" visibility as
+  // trainingProviders/trainingProgrammes.
+  private readonly librarySuppliersSignal = signal<LibrarySupplierRecord[]>([]);
+  private readonly libraryBudgetsSignal = signal<LibraryBudgetRecord[]>([]);
+  private readonly libraryOrdersSignal = signal<LibraryOrderRecord[]>([]);
+  private readonly librarySubscriptionsSignal = signal<LibrarySubscriptionRecord[]>([]);
   private readonly idpEntriesByStudentSignal = signal<Record<string, StudentIdpEntry[]>>({});
   private readonly kpiEntriesByStudentSignal = signal<Record<string, StudentKpiEntry[]>>({});
 
@@ -1091,6 +1159,10 @@ export class TrainingManagerDataService {
   readonly libraryCheckouts = this.libraryCheckoutsSignal.asReadonly();
   readonly libraryHolds = this.libraryHoldsSignal.asReadonly();
   readonly interlibraryLoanRequests = this.interlibraryLoanRequestsSignal.asReadonly();
+  readonly librarySuppliers = this.librarySuppliersSignal.asReadonly();
+  readonly libraryBudgets = this.libraryBudgetsSignal.asReadonly();
+  readonly libraryOrders = this.libraryOrdersSignal.asReadonly();
+  readonly librarySubscriptions = this.librarySubscriptionsSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
   // but an exact === comparison would silently show zero requests if they ever drift apart
@@ -1581,6 +1653,10 @@ export class TrainingManagerDataService {
         this.libraryAvailableCopiesSignal.set(bootstrap.libraryAvailableCopies ?? {});
         this.libraryCheckoutsSignal.set(bootstrap.libraryCheckouts ?? []);
         this.libraryHoldsSignal.set(bootstrap.libraryHolds ?? []);
+        this.librarySuppliersSignal.set(bootstrap.librarySuppliers ?? []);
+        this.libraryBudgetsSignal.set(bootstrap.libraryBudgets ?? []);
+        this.libraryOrdersSignal.set(bootstrap.libraryOrders ?? []);
+        this.librarySubscriptionsSignal.set(bootstrap.librarySubscriptions ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -3806,6 +3882,10 @@ export class TrainingManagerDataService {
           this.libraryAvailableCopiesSignal.set(bootstrap.libraryAvailableCopies ?? {});
           this.libraryCheckoutsSignal.set(bootstrap.libraryCheckouts ?? []);
           this.libraryHoldsSignal.set(bootstrap.libraryHolds ?? []);
+          this.librarySuppliersSignal.set(bootstrap.librarySuppliers ?? []);
+          this.libraryBudgetsSignal.set(bootstrap.libraryBudgets ?? []);
+          this.libraryOrdersSignal.set(bootstrap.libraryOrders ?? []);
+          this.librarySubscriptionsSignal.set(bootstrap.librarySubscriptions ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no
@@ -4209,6 +4289,78 @@ export class TrainingManagerDataService {
 
   cancelInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
     return this.backend.cancelInterlibraryLoanRequest(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  }
+
+  createLibrarySupplier(input: LibrarySupplierInput): Observable<LibrarySupplierRecord> {
+    return this.backend.createLibrarySupplier(input).pipe(
+      tap((supplier) => this.librarySuppliersSignal.update((suppliers) => [...suppliers, supplier])),
+    );
+  }
+
+  updateLibrarySupplier(supplierId: string, input: LibrarySupplierInput): Observable<LibrarySupplierRecord> {
+    return this.backend.updateLibrarySupplier(supplierId, input).pipe(
+      tap((supplier) => this.librarySuppliersSignal.update((suppliers) => suppliers.map((entry) => (entry.id === supplier.id ? supplier : entry)))),
+    );
+  }
+
+  deleteLibrarySupplier(supplierId: string): Observable<void> {
+    return this.backend.deleteLibrarySupplier(supplierId).pipe(
+      tap(() => this.librarySuppliersSignal.update((suppliers) => suppliers.filter((entry) => entry.id !== supplierId))),
+    );
+  }
+
+  createLibraryBudget(input: LibraryBudgetInput): Observable<LibraryBudgetRecord> {
+    return this.backend.createLibraryBudget(input).pipe(
+      tap((budget) => this.libraryBudgetsSignal.update((budgets) => [...budgets, budget])),
+    );
+  }
+
+  updateLibraryBudget(budgetId: string, input: LibraryBudgetInput): Observable<LibraryBudgetRecord> {
+    return this.backend.updateLibraryBudget(budgetId, input).pipe(
+      tap((budget) => this.libraryBudgetsSignal.update((budgets) => budgets.map((entry) => (entry.id === budget.id ? budget : entry)))),
+    );
+  }
+
+  deleteLibraryBudget(budgetId: string): Observable<void> {
+    return this.backend.deleteLibraryBudget(budgetId).pipe(
+      tap(() => this.libraryBudgetsSignal.update((budgets) => budgets.filter((entry) => entry.id !== budgetId))),
+    );
+  }
+
+  createLibraryOrder(input: LibraryOrderInput): Observable<LibraryOrderRecord> {
+    return this.backend.createLibraryOrder(input).pipe(
+      tap((order) => this.libraryOrdersSignal.update((orders) => [...orders, order])),
+    );
+  }
+
+  updateLibraryOrder(orderId: string, input: LibraryOrderInput): Observable<LibraryOrderRecord> {
+    return this.backend.updateLibraryOrder(orderId, input).pipe(
+      tap((order) => this.libraryOrdersSignal.update((orders) => orders.map((entry) => (entry.id === order.id ? order : entry)))),
+    );
+  }
+
+  deleteLibraryOrder(orderId: string): Observable<void> {
+    return this.backend.deleteLibraryOrder(orderId).pipe(
+      tap(() => this.libraryOrdersSignal.update((orders) => orders.filter((entry) => entry.id !== orderId))),
+    );
+  }
+
+  createLibrarySubscription(input: LibrarySubscriptionInput): Observable<LibrarySubscriptionRecord> {
+    return this.backend.createLibrarySubscription(input).pipe(
+      tap((subscription) => this.librarySubscriptionsSignal.update((subscriptions) => [...subscriptions, subscription])),
+    );
+  }
+
+  updateLibrarySubscription(subscriptionId: string, input: LibrarySubscriptionInput): Observable<LibrarySubscriptionRecord> {
+    return this.backend.updateLibrarySubscription(subscriptionId, input).pipe(
+      tap((subscription) => this.librarySubscriptionsSignal.update((subscriptions) => subscriptions.map((entry) => (entry.id === subscription.id ? subscription : entry)))),
+    );
+  }
+
+  deleteLibrarySubscription(subscriptionId: string): Observable<void> {
+    return this.backend.deleteLibrarySubscription(subscriptionId).pipe(
+      tap(() => this.librarySubscriptionsSignal.update((subscriptions) => subscriptions.filter((entry) => entry.id !== subscriptionId))),
+    );
   }
 
   private slugify(value: string) {

@@ -44,6 +44,14 @@ import type {
   LibraryHoldRecord,
   InterlibraryLoanRequestRecord,
   InterlibraryNetworkSearchResult,
+  LibrarySupplierInput,
+  LibrarySupplierRecord,
+  LibraryBudgetInput,
+  LibraryBudgetRecord,
+  LibraryOrderInput,
+  LibraryOrderRecord,
+  LibrarySubscriptionInput,
+  LibrarySubscriptionRecord,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -116,6 +124,11 @@ export type LmsBootstrapResponse = {
   libraryCheckouts?: LibraryCheckoutRecord[];
   // Administrator only, same reasoning as libraryCheckouts above.
   libraryHolds?: LibraryHoldRecord[];
+  // Acquisitions — readable by both admin and manager, same as trainingProviders above.
+  librarySuppliers?: LibrarySupplierRecord[];
+  libraryBudgets?: LibraryBudgetRecord[];
+  libraryOrders?: LibraryOrderRecord[];
+  librarySubscriptions?: LibrarySubscriptionRecord[];
   // Added by the server's /api/bootstrap route handler — see plan-features.ts's own comment on
   // `plan` above; this flag is independent of plan (it's a separate add-on toggle).
   libraryManagementEnabled?: boolean;
@@ -793,6 +806,54 @@ export class LmsBackendService {
 
   cancelInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
     return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/cancel`, {});
+  }
+
+  createLibrarySupplier(input: LibrarySupplierInput): Observable<LibrarySupplierRecord> {
+    return this.http.post<LibrarySupplierRecord>(`${this.config.baseUrl}/library/suppliers`, input);
+  }
+
+  updateLibrarySupplier(supplierId: string, input: LibrarySupplierInput): Observable<LibrarySupplierRecord> {
+    return this.http.put<LibrarySupplierRecord>(`${this.config.baseUrl}/library/suppliers/${supplierId}`, input);
+  }
+
+  deleteLibrarySupplier(supplierId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/suppliers/${supplierId}`);
+  }
+
+  createLibraryBudget(input: LibraryBudgetInput): Observable<LibraryBudgetRecord> {
+    return this.http.post<LibraryBudgetRecord>(`${this.config.baseUrl}/library/budgets`, input);
+  }
+
+  updateLibraryBudget(budgetId: string, input: LibraryBudgetInput): Observable<LibraryBudgetRecord> {
+    return this.http.put<LibraryBudgetRecord>(`${this.config.baseUrl}/library/budgets/${budgetId}`, input);
+  }
+
+  deleteLibraryBudget(budgetId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/budgets/${budgetId}`);
+  }
+
+  createLibraryOrder(input: LibraryOrderInput): Observable<LibraryOrderRecord> {
+    return this.http.post<LibraryOrderRecord>(`${this.config.baseUrl}/library/orders`, input);
+  }
+
+  updateLibraryOrder(orderId: string, input: LibraryOrderInput): Observable<LibraryOrderRecord> {
+    return this.http.put<LibraryOrderRecord>(`${this.config.baseUrl}/library/orders/${orderId}`, input);
+  }
+
+  deleteLibraryOrder(orderId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/orders/${orderId}`);
+  }
+
+  createLibrarySubscription(input: LibrarySubscriptionInput): Observable<LibrarySubscriptionRecord> {
+    return this.http.post<LibrarySubscriptionRecord>(`${this.config.baseUrl}/library/subscriptions`, input);
+  }
+
+  updateLibrarySubscription(subscriptionId: string, input: LibrarySubscriptionInput): Observable<LibrarySubscriptionRecord> {
+    return this.http.put<LibrarySubscriptionRecord>(`${this.config.baseUrl}/library/subscriptions/${subscriptionId}`, input);
+  }
+
+  deleteLibrarySubscription(subscriptionId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/subscriptions/${subscriptionId}`);
   }
 
   patchManagerState(patch: ManagerStatePatch): Observable<unknown> {
