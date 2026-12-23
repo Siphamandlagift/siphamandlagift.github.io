@@ -952,9 +952,8 @@ export class TrainingManagerDataService {
   // rest of this service's signals — always fresh from whatever the server just returned.
   private readonly planSignal = signal<SubscriptionPlan | null>(null);
   readonly plan = this.planSignal.asReadonly();
-  // Whether this company's Super Admin has switched the Library Management add-on on — same
-  // "set from bootstrap, never cached locally" convention as plan above, but independent of it
-  // (see libraryManagementEnabled's own comment on LmsBootstrapResponse).
+  // Whether this company's plan is 'library' — same "set from bootstrap, never cached locally"
+  // convention as plan above (see libraryManagementEnabled's own comment on LmsBootstrapResponse).
   private readonly libraryManagementEnabledSignal = signal(false);
   readonly libraryManagementEnabled = this.libraryManagementEnabledSignal.asReadonly();
 

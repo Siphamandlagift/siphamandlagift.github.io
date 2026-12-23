@@ -6,7 +6,6 @@ import type {
   AddCompanyDocumentInput,
   BrandingSettingsRecord,
   CompanyDocumentRecord,
-  CompanyLibraryManagementSettings,
   CompanyRecord,
   CompanyUsageSummary,
   CreateCompanyInput,
@@ -105,7 +104,7 @@ export type CompanySubscriptionContext = { active: boolean; plan: SubscriptionPl
 // about the LmsDataStore-shaped fields, not the company identity/subscription fields that live
 // alongside them on the same document) — cheap at the "Super-Admin-managed, small number of
 // companies" scale this app runs at. Also returns libraryManagementEnabled from that same read —
-// an independent add-on flag, not part of `subscription` (see requireLibraryManagement).
+// derived purely from plan (see requireLibraryManagement and SubscriptionPlan's own comment).
 export async function getCompanySubscriptionContext(companyId: string): Promise<CompanySubscriptionContext> {
   if (!companyId) {
     return { active: false, plan: 'enterprise', libraryManagementEnabled: false };
@@ -117,13 +116,15 @@ export async function getCompanySubscriptionContext(companyId: string): Promise<
     return { active: false, plan: 'enterprise', libraryManagementEnabled: false };
   }
 
-  const companyData = snapshot.data() as { subscription?: { status?: string; startDate?: string; endDate?: string; plan?: SubscriptionPlan }; libraryManagement?: { enabled?: boolean } } | undefined;
+  const companyData = snapshot.data() as { subscription?: { status?: string; startDate?: string; endDate?: string; plan?: SubscriptionPlan } } | undefined;
   const subscription = companyData?.subscription;
-  const libraryManagementEnabled = companyData?.libraryManagement?.enabled === true;
   // Fails open on plan (defaults to the unrestricted tier) when the field is missing/malformed —
   // this is a display/access-shaping value, not the security boundary (that's `active` below,
   // which fails closed on anything other than exactly 'active' and currently within its window).
   const plan: SubscriptionPlan = subscription?.plan ?? 'enterprise';
+  // The entire Library Management module is gated on this one plan tier, not a separate
+  // per-company toggle (see SubscriptionPlan's own comment in contracts.ts).
+  const libraryManagementEnabled = plan === 'library';
 
   if (!subscription || subscription.status !== 'active' || !subscription.endDate || !subscription.startDate) {
     return { active: false, plan, libraryManagementEnabled };
@@ -418,7 +419,6 @@ function companyDocToRecord(id: string, data: FirebaseFirestore.DocumentData): C
     ...(typeof data['slug'] === 'string' && data['slug'] ? { slug: data['slug'] } : {}),
     ...(data['cost'] ? { cost: data['cost'] } : {}),
     ...(Array.isArray(data['documents']) ? { documents: data['documents'] } : {}),
-    ...(data['libraryManagement'] ? { libraryManagement: data['libraryManagement'] } : {}),
   } as CompanyRecord;
 }
 
@@ -537,23 +537,6 @@ export async function updateCompanySubscription(companyId: string, patch: Update
   await firestore.collection(COMPANIES_COLLECTION_ID).doc(companyId).set({ subscription: nextSubscription }, { merge: true });
 
   return { ...existing, subscription: nextSubscription };
-}
-
-// Library Management is an independent add-on toggle, not a field on `subscription` above — see
-// CompanyLibraryManagementSettings' own comment on CompanyRecord. Same plain merge-set shape as
-// updateCompanySubscription; 'basic' is hardcoded since it's the only tier that exists so far.
-export async function updateLibraryManagementSetting(companyId: string, enabled: boolean): Promise<CompanyRecord | null> {
-  const existing = await getCompanyRecord(companyId);
-  if (!existing) {
-    return null;
-  }
-
-  const libraryManagement: CompanyLibraryManagementSettings = { enabled, tier: 'basic' };
-
-  const firestore = getFirestoreClient();
-  await firestore.collection(COMPANIES_COLLECTION_ID).doc(companyId).set({ libraryManagement }, { merge: true });
-
-  return { ...existing, libraryManagement };
 }
 
 export async function updateCompanyCost(companyId: string, input: UpdateCompanyCostInput): Promise<CompanyRecord | null> {

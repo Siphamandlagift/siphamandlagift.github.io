@@ -85,8 +85,10 @@ export type LmsBrandThemeId = 'ocean' | 'forest' | 'sunrise' | 'purple' | 'black
 
 // Mirrors the server's SubscriptionPlan (contracts.ts) and the Super Admin module's own copy
 // (super-admin/platform-backend.service.ts) — duplicated here rather than imported from that
-// module, which is meant to stay an isolated slice or the main app.
-export type SubscriptionPlan = 'starter' | 'growth' | 'enterprise';
+// module, which is meant to stay an isolated slice or the main app. 'library' is its own
+// standalone plan tier, not an add-on layered on the other three — see SubscriptionPlan's own
+// comment server-side.
+export type SubscriptionPlan = 'starter' | 'growth' | 'enterprise' | 'library';
 
 export type LmsBootstrapResponse = {
   offerings: TrainingOffering[];
@@ -147,8 +149,8 @@ export type LmsBootstrapResponse = {
   libraryItemCopies?: LibraryItemCopyRecord[];
   libraryStockTakes?: LibraryStockTakeRecord[];
   libraryStockTakeEntries?: LibraryStockTakeEntryRecord[];
-  // Added by the server's /api/bootstrap route handler — see plan-features.ts's own comment on
-  // `plan` above; this flag is independent of plan (it's a separate add-on toggle).
+  // Added by the server's /api/bootstrap route handler — true exactly when `plan` above is
+  // 'library' (see SubscriptionPlan's own comment server-side), not an independent toggle.
   libraryManagementEnabled?: boolean;
 };
 

@@ -1652,7 +1652,15 @@ export type ChangePasswordInput = {
 // --- Multi-tenant / licensing (Phase 1: types only — not yet wired into LmsDataStore,
 // the repository, or any route. See the "Multi-Company / Multi-Tenant Retrofit" plan.) ---
 
-export type SubscriptionPlan = 'starter' | 'growth' | 'enterprise';
+// 'library' is its own standalone plan tier, not an add-on layered on the other three (see
+// getCompanySubscriptionContext/requireLibraryManagement in platform-repository.ts/server.ts,
+// and isFeatureAllowedForPlan in plan-features.ts) — the entire Library Management module (every
+// requireLibraryManagement-gated route) is available if and only if a company's subscription.plan
+// is exactly 'library'. A company's plan is a single field, so this is mutually exclusive with
+// starter/growth/enterprise: a company needing both, e.g., Enterprise-tier reporting AND the
+// Library module, isn't representable today — the Super Admin only ever has one plan per company
+// to pick from the one list below.
+export type SubscriptionPlan = 'starter' | 'growth' | 'enterprise' | 'library';
 
 // 'expired' is intentionally not a stored status — it's derived at request time from
 // endDate, matching the "fail-closed on anything other than exactly 'active'" convention
@@ -1693,17 +1701,6 @@ export type CompanyRecord = {
   // on file. Small enough in practice (a handful of documents per company) to store inline on the
   // company document rather than a subcollection.
   documents?: CompanyDocumentRecord[];
-  // Library Management is a separate add-on module, not one of this company's `subscription`
-  // plan tiers — a company on any plan can have it switched on or off independently (see
-  // requireLibraryManagement/getCompanySubscriptionContext). 'basic' is its only tier for now;
-  // absent entirely until a Super Admin turns it on for the first time (see
-  // updateLibraryManagementSetting in platform-repository.ts).
-  libraryManagement?: CompanyLibraryManagementSettings;
-};
-
-export type CompanyLibraryManagementSettings = {
-  enabled: boolean;
-  tier: 'basic';
 };
 
 export type CompanyCostSettings = {

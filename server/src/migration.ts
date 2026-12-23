@@ -16,7 +16,7 @@ import type {
 } from './contracts.js';
 
 const DESTINATION_COLLECTION_ID = 'companies';
-export const VALID_SUBSCRIPTION_PLANS: SubscriptionPlan[] = ['starter', 'growth', 'enterprise'];
+export const VALID_SUBSCRIPTION_PLANS: SubscriptionPlan[] = ['starter', 'growth', 'enterprise', 'library'];
 
 export type MigrationOptions = {
   companyId: string;

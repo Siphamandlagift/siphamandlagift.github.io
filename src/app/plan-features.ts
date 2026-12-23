@@ -47,7 +47,10 @@ export function isFeatureAllowedForPlan(plan: SubscriptionPlan | null | undefine
   // moment later. That's a business-tier leak, not just a cosmetic flicker, so it's worth eating
   // the (much less consequential) opposite flash this causes for genuine growth/enterprise
   // accounts — their own gated items are briefly absent for that same instant instead.
-  if (plan === 'starter' || plan == null) {
+  // The Library plan is its own standalone tier (see SubscriptionPlan's own comment server-side),
+  // not a superset of growth/enterprise — it gets the same restricted, starter-equivalent feature
+  // set for everything outside the Library module itself.
+  if (plan === 'starter' || plan === 'library' || plan == null) {
     return !STARTER_EXCLUDED_FEATURES.has(feature);
   }
 

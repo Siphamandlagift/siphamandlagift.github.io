@@ -31,7 +31,10 @@ const STARTER_EXCLUDED_FEATURES: ReadonlySet<GatedFeature> = new Set([
 ]);
 
 export function isFeatureAllowedForPlan(plan: SubscriptionPlan, feature: GatedFeature): boolean {
-  if (plan === 'starter') {
+  // The Library plan is its own standalone tier (see SubscriptionPlan's own comment in
+  // contracts.ts), not a superset of growth/enterprise — it gets the same restricted,
+  // starter-equivalent feature set for everything outside the Library module itself.
+  if (plan === 'starter' || plan === 'library') {
     return !STARTER_EXCLUDED_FEATURES.has(feature);
   }
 

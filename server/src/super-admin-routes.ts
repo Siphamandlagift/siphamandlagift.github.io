@@ -31,7 +31,6 @@ import {
   updateCompanyCost,
   updateCompanySlug,
   updateCompanySubscription,
-  updateLibraryManagementSetting,
   updatePlatformAdminProfile,
   updatePlatformBranding,
 } from './platform-repository.js';
@@ -48,7 +47,7 @@ declare global {
   }
 }
 
-const subscriptionPlanSchema = z.enum(['starter', 'growth', 'enterprise']);
+const subscriptionPlanSchema = z.enum(['starter', 'growth', 'enterprise', 'library']);
 
 const platformLoginSchema = z.object({
   email: z.string().email(),
@@ -73,10 +72,6 @@ const updateSubscriptionSchema = z.object({
   endDate: z.string().min(1).optional(),
   status: z.enum(['active', 'suspended', 'cancelled']).optional(),
 }).refine((input) => Object.keys(input).length > 0, { message: 'At least one field must be provided.' });
-
-const updateLibraryManagementSchema = z.object({
-  enabled: z.boolean(),
-});
 
 const createCompanyAdminSchema = z.object({
   email: z.string().email(),
@@ -456,25 +451,6 @@ export function createSuperAdminRouter(options: {
       const companyId = request.params['companyId'] as string;
       const patch = updateSubscriptionSchema.parse(request.body);
       const updated = await updateCompanySubscription(companyId, patch);
-
-      if (!updated) {
-        response.status(404).json({ message: 'Company not found.' });
-        return;
-      }
-
-      response.json(updated);
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Library Management is an independent add-on toggle, not part of `subscription` above — see
-  // CompanyRecord.libraryManagement's own comment in contracts.ts.
-  router.patch('/companies/:companyId/library-management', requireSuperAdmin, async (request, response, next) => {
-    try {
-      const companyId = request.params['companyId'] as string;
-      const { enabled } = updateLibraryManagementSchema.parse(request.body);
-      const updated = await updateLibraryManagementSetting(companyId, enabled);
 
       if (!updated) {
         response.status(404).json({ message: 'Company not found.' });

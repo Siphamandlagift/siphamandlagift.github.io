@@ -63,8 +63,9 @@ declare global {
       authIdentity?: AuthenticatedIdentity | null;
       repository?: LmsRepository;
       companyPlan?: SubscriptionPlan;
-      // Whether this company's Super Admin has switched the Library Management add-on on — see
-      // requireLibraryManagement. Independent of companyPlan; not one of plan-features.ts's gates.
+      // Whether this company's plan is exactly 'library' — see requireLibraryManagement and
+      // SubscriptionPlan's own comment in contracts.ts. Derived purely from companyPlan, not an
+      // independent toggle.
       libraryManagementEnabled?: boolean;
     }
   }
@@ -307,12 +308,12 @@ function requirePlanFeature(feature: GatedFeature) {
   };
 }
 
-// Library Management is a separate per-company add-on, not one of plan-features.ts's plan-tier
-// gates — a Super Admin switches it on independently of which subscription plan a company is on
-// (see updateLibraryManagementSetting in platform-repository.ts and attachRequestContext above).
+// The entire Library Management module is gated on its own plan tier, not plan-features.ts's
+// per-feature gates — see SubscriptionPlan's own comment in contracts.ts and
+// getCompanySubscriptionContext/attachRequestContext above.
 function requireLibraryManagement(request: express.Request, response: express.Response, next: express.NextFunction) {
   if (!request.libraryManagementEnabled) {
-    response.status(403).json({ message: 'Library Management is not enabled for your company.' });
+    response.status(403).json({ message: 'Library Management requires the Library plan.' });
     return;
   }
 
@@ -2443,7 +2444,7 @@ app.get('/api/bootstrap', async (request, response, next) => {
     // plan rides along here (rather than a separate endpoint) since bootstrap is already the
     // "give the client everything it needs on load" call every profile makes — the client uses
     // it to hide plan-gated nav items (see plan-features.ts on both sides). libraryManagementEnabled
-    // rides along the same way, for the independent Library Management add-on nav item.
+    // rides along the same way, for the Library-plan-gated Library nav item.
     // libraryAvailableCopies, however, has to be adjusted here rather than inside getBootstrap —
     // repository.ts has no idea interlibrary loans exist at all (see
     // interlibrary-loan-repository.ts's own top-of-file comment on why that's a deliberate, one-
@@ -4377,11 +4378,12 @@ app.delete('/api/training-programmes/:programmeId', requireAdministrator, async 
   }
 });
 
-// Library Management: an independent per-company add-on (see requireLibraryManagement), not
-// gated by subscription plan like the requirePlanFeature routes elsewhere in this file. Catalog
-// writes stay admin only — there's no separate "librarian" role — but the catalog itself (and
-// derived availability) now rides along in GET /api/bootstrap for every role, backing the
-// student-facing search & discovery screen (see getBootstrap's own comments). Only the raw
+// Library Management: gated on its own plan tier (see requireLibraryManagement and
+// SubscriptionPlan's own comment in contracts.ts), not the individual plan-features.ts gates used
+// elsewhere in this file. Catalog writes stay admin only — there's no separate "librarian" role —
+// but the catalog itself (and derived availability) now rides along in GET /api/bootstrap for
+// every role, backing the student-facing search & discovery screen (see getBootstrap's own
+// comments). Only the raw
 // checkout list stays admin-only. No dedicated list routes here, same convention as Training
 // Providers above.
 app.post('/api/library/resources', requireAdministrator, requireLibraryManagement, async (request, response, next) => {

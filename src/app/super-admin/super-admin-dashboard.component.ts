@@ -319,6 +319,7 @@ type CompanyViewSection = 'subscription' | 'admins' | 'branding' | 'management';
               <option value="starter">Starter</option>
               <option value="growth">Growth</option>
               <option value="enterprise">Enterprise</option>
+              <option value="library">Library</option>
             </select>
           </label>
 
@@ -408,6 +409,7 @@ type CompanyViewSection = 'subscription' | 'admins' | 'branding' | 'management';
                     <option value="starter">Starter</option>
                     <option value="growth">Growth</option>
                     <option value="enterprise">Enterprise</option>
+                    <option value="library">Library</option>
                   </select>
                 </label>
 
@@ -447,27 +449,6 @@ type CompanyViewSection = 'subscription' | 'admins' | 'branding' | 'management';
                   <button type="button" class="secondary-btn" (click)="closePanel()">Close</button>
                   <button type="submit" class="primary-btn" [disabled]="savingSubscription()">
                     {{ savingSubscription() ? 'Saving…' : 'Save subscription' }}
-                  </button>
-                </div>
-              </form>
-
-              <form class="add-on-form" (ngSubmit)="submitLibraryManagementToggle()">
-                <h4>Library Management add-on</h4>
-                <label class="checkbox-label">
-                  <input type="checkbox" name="editLibraryManagementEnabled" [(ngModel)]="editLibraryManagementEnabled" />
-                  <span>Enabled (Basic tier)</span>
-                </label>
-
-                @if (libraryManagementSuccess()) {
-                  <div class="success">{{ libraryManagementSuccess() }}</div>
-                }
-                @if (libraryManagementError()) {
-                  <div class="error">{{ libraryManagementError() }}</div>
-                }
-
-                <div class="overlay-footer">
-                  <button type="submit" class="primary-btn" [disabled]="savingLibraryManagement()">
-                    {{ savingLibraryManagement() ? 'Saving…' : 'Save' }}
                   </button>
                 </div>
               </form>
@@ -1673,30 +1654,6 @@ type CompanyViewSection = 'subscription' | 'admins' | 'branding' | 'management';
       gap: 0.75rem;
     }
 
-    .add-on-form {
-      margin-top: 1.1rem;
-      padding-top: 1.1rem;
-      border-top: 1px solid rgba(100, 116, 139, 0.2);
-    }
-
-    .add-on-form h4 {
-      margin: 0 0 0.6rem;
-      font-size: 0.85rem;
-      color: #0f172a;
-    }
-
-    .checkbox-label {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-      font-weight: 600;
-    }
-
-    .checkbox-label input {
-      width: auto;
-      padding: 0;
-    }
-
     .slug-input-row {
       display: flex;
       align-items: center;
@@ -2081,14 +2038,6 @@ export class SuperAdminDashboardComponent implements OnInit, OnDestroy {
   readonly editSubscriptionError = signal('');
   readonly savingSubscription = signal(false);
 
-  // Library Management: a separate add-on toggle, independent of the plan/subscription fields
-  // above (see CompanyLibraryManagement's own comment) — its own mini-form/save state so toggling
-  // it never interferes with the subscription form's own submit.
-  editLibraryManagementEnabled = false;
-  readonly savingLibraryManagement = signal(false);
-  readonly libraryManagementError = signal('');
-  readonly libraryManagementSuccess = signal('');
-
   newAdminEmail = '';
   newAdminPassword = '';
   readonly addAdminError = signal('');
@@ -2305,9 +2254,6 @@ export class SuperAdminDashboardComponent implements OnInit, OnDestroy {
       this.editStatus = activeCompany.subscription.status;
       this.editSubscriptionError.set('');
       this.editSubscriptionSuccess.set('');
-      this.editLibraryManagementEnabled = activeCompany.libraryManagement?.enabled ?? false;
-      this.libraryManagementError.set('');
-      this.libraryManagementSuccess.set('');
     } else if (section === 'admins') {
       this.newAdminEmail = '';
       this.newAdminPassword = '';
@@ -2362,29 +2308,6 @@ export class SuperAdminDashboardComponent implements OnInit, OnDestroy {
         },
         error: (error) => {
           this.editSubscriptionError.set(error?.error?.message || 'Could not save this subscription.');
-        },
-      });
-  }
-
-  submitLibraryManagementToggle() {
-    const companyId = this.activeCompanyId();
-    if (!companyId || this.savingLibraryManagement()) {
-      return;
-    }
-
-    this.savingLibraryManagement.set(true);
-    this.libraryManagementError.set('');
-    this.libraryManagementSuccess.set('');
-
-    this.backend.updateLibraryManagement(companyId, this.editLibraryManagementEnabled)
-      .pipe(finalize(() => this.savingLibraryManagement.set(false)))
-      .subscribe({
-        next: () => {
-          this.libraryManagementSuccess.set(this.editLibraryManagementEnabled ? 'Library Management enabled.' : 'Library Management disabled.');
-          this.loadAll();
-        },
-        error: (error) => {
-          this.libraryManagementError.set(error?.error?.message || 'Could not save this setting.');
         },
       });
   }
