@@ -23244,7 +23244,10 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // before showing this, see the catalog table/checkout form in the template).
   libraryAvailableCopies(resource: LibraryResourceRecord): number {
     const activeCount = this.managerData.libraryCheckouts().filter((checkout) => checkout.bookId === resource.id && checkout.status === 'checked-out').length;
-    return (resource.totalCopies ?? 0) - activeCount;
+    // Mirrors computeLibraryAvailableCopies server-side (see repository.ts) — a copy marked
+    // damaged/lost/disposed can't be lent out either, same as an active checkout.
+    const unavailableCopyCount = this.managerData.libraryItemCopies().filter((copy) => copy.resourceId === resource.id && copy.condition !== 'good').length;
+    return (resource.totalCopies ?? 0) - activeCount - unavailableCopyCount;
   }
 
   libraryStudentName(studentId: string): string {
