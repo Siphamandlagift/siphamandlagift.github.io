@@ -13,6 +13,7 @@ import type {
   PlatformAdminRecord,
   PlatformAdminSummary,
   SubscriptionPlan,
+  SubscriptionRecord,
   UpdateCompanyCostInput,
   UpdateCompanySubscriptionInput,
 } from './contracts.js';
@@ -389,13 +390,31 @@ export async function resetPlatformAdminPassword(token: string, nextPassword: st
   return { name: match.admin.name, email: match.admin.email };
 }
 
+// A company document that somehow lost or never got its subscription object (a manual Firestore
+// edit, a partial write, a legacy record) must still produce a well-formed CompanyRecord — every
+// caller of listCompanies()/getCompanyRecord() (the Super Admin companies list, getCompanyUsage,
+// createAdministratorAccount's license check, ...) reads subscription.* without a null check,
+// same assumption the type itself makes (CompanyRecord.subscription is non-optional). Defaulting
+// here, at the one shared read boundary, is the same "normalize defensively at the read boundary"
+// convention repository.ts's normalizeData() uses — it means every one of those call sites never
+// has to guard against this itself. The default fails closed (status 'cancelled', same as
+// getCompanySubscriptionContext's own handling of a missing subscription) so a company in this
+// state reads as inactive/needing attention rather than silently looking like a normal active one.
+const missingSubscriptionDefault: SubscriptionRecord = {
+  plan: 'starter',
+  licenseLimit: 0,
+  startDate: '',
+  endDate: '',
+  status: 'cancelled',
+};
+
 function companyDocToRecord(id: string, data: FirebaseFirestore.DocumentData): CompanyRecord {
   return {
     id,
     name: data['name'],
     createdAt: data['createdAt'],
     createdBySuperAdminId: data['createdBySuperAdminId'],
-    subscription: data['subscription'],
+    subscription: data['subscription'] ?? missingSubscriptionDefault,
     ...(typeof data['slug'] === 'string' && data['slug'] ? { slug: data['slug'] } : {}),
     ...(data['cost'] ? { cost: data['cost'] } : {}),
     ...(Array.isArray(data['documents']) ? { documents: data['documents'] } : {}),
