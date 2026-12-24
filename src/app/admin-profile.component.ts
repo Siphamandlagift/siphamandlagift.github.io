@@ -463,6 +463,29 @@ type AssignmentReportRow = {
   mark: string;
 };
 
+type LibraryCheckoutReportRow = {
+  id: string;
+  bookTitle: string;
+  studentName: string;
+  checkedOutAt: string;
+  checkedOutAtValue: string;
+  dueDate: string;
+  status: 'Checked Out' | 'Overdue' | 'Returned';
+  returnedAt: string;
+  fineAmount: number;
+  fineStatus: LibraryFineStatus;
+};
+
+type LibraryInventoryReportRow = {
+  id: string;
+  location: string;
+  bookTitle: string;
+  classification: string;
+  totalCopiesTracked: number;
+  availableCopiesTracked: number;
+  unavailableCopiesTracked: number;
+};
+
 type ManagedUserUploadRow = {
   student: EnrollmentStudentInput;
   password?: string;
@@ -964,6 +987,15 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   @if (libraryHelpOpenTicketCount() > 0) {
                     <span class="admin-nav-subitem-badge">{{ libraryHelpOpenTicketCount() }}</span>
                   }
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'reports'" (click)="selectLibrarySubPanel('reports')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <rect x="4.5" y="4.5" width="15" height="15" rx="2" stroke="currentColor" stroke-width="1.8"></rect>
+                      <path d="M8 15v-4M12 15v-6M16 15v-2.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                    </svg>
+                  </span>
+                  <span>Reports</span>
                 </button>
               </div>
             }
@@ -7670,6 +7702,97 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                     <div class="admin-empty-state">No library help conversations yet.</div>
                   }
                 </div>
+              </section>
+              }
+
+              @if (librarySubPanel() === 'reports') {
+              <section class="admin-section-card">
+                <div class="admin-section-card-header">
+                  <h2>Download report</h2>
+                  <span>{{ libraryCheckoutReportRows().length }} checkouts · {{ libraryInventoryReportRows().length }} location entries</span>
+                </div>
+                <p class="admin-report-note admin-report-note-compact">Includes every book checkout and every tracked copy's location across the catalog, exactly as shown below.</p>
+                <div class="admin-report-actions">
+                  <label class="admin-report-filter-field admin-report-download-field">
+                    <span>Download As</span>
+                    <select [value]="selectedLibraryReportDownloadFormat()" (change)="updateLibraryReportDownloadFormat($event)">
+                      <option value="CSV">CSV</option>
+                      <option value="XLSX">XLSX</option>
+                    </select>
+                  </label>
+                  <button type="button" class="admin-primary-btn" [disabled]="!canDownloadLibraryReport()" (click)="downloadLibraryReport()">Download report</button>
+                </div>
+              </section>
+
+              <section class="admin-section-card">
+                <h2>Books checked out</h2>
+                @if (libraryCheckoutReportRows().length) {
+                  <div class="admin-report-table-wrap">
+                    <table class="admin-report-table">
+                      <thead>
+                        <tr>
+                          <th>Book</th>
+                          <th>Learner</th>
+                          <th>Checked Out</th>
+                          <th>Due Date</th>
+                          <th>Status</th>
+                          <th>Returned</th>
+                          <th>Fine</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of libraryCheckoutReportRows(); track row.id) {
+                          <tr>
+                            <td>{{ row.bookTitle }}</td>
+                            <td>{{ row.studentName }}</td>
+                            <td>{{ row.checkedOutAt }}</td>
+                            <td>{{ row.dueDate }}</td>
+                            <td>{{ row.status }}</td>
+                            <td>{{ row.returnedAt }}</td>
+                            <td>{{ row.fineStatus === 'none' ? '—' : ('R' + row.fineAmount + ' (' + row.fineStatus + ')') }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <div class="admin-empty-state">No books have been checked out yet.</div>
+                }
+              </section>
+
+              <section class="admin-section-card">
+                <h2>Resource locations &amp; inventory</h2>
+                <p class="admin-report-note admin-report-note-compact">Grouped from each tracked copy's recorded location (see Catalog → Copies) — a resource with no copies tracked yet won't appear here even if it has total copies set.</p>
+                @if (libraryInventoryReportRows().length) {
+                  <div class="admin-report-table-wrap">
+                    <table class="admin-report-table">
+                      <thead>
+                        <tr>
+                          <th>Location</th>
+                          <th>Book</th>
+                          <th>Classification</th>
+                          <th>Copies Tracked</th>
+                          <th>Available (Good Condition)</th>
+                          <th>Unavailable (Damaged/Lost/Disposed)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of libraryInventoryReportRows(); track row.id) {
+                          <tr>
+                            <td>{{ row.location }}</td>
+                            <td>{{ row.bookTitle }}</td>
+                            <td>{{ row.classification || '—' }}</td>
+                            <td>{{ row.totalCopiesTracked }}</td>
+                            <td>{{ row.availableCopiesTracked }}</td>
+                            <td>{{ row.unavailableCopiesTracked }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <div class="admin-empty-state">No copy locations have been recorded yet.</div>
+                }
               </section>
               }
             </section>
@@ -21406,7 +21529,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // Library's own left-pane sub-navigation — one sub-section's content shown at a time, instead
   // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
   // on one long page.
-  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'help-desk'>('catalog');
+  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'help-desk' | 'reports'>('catalog');
   // Whether the Library sidebar item's nested sub-nav dropdown is shown — separate from
   // selectedPanel so the dropdown can be collapsed without navigating away from the Library
   // content itself (see toggleLibraryNav).
@@ -24941,6 +25064,180 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
         this.libraryHelpReplyError.set('Could not update this conversation — please try again.');
       },
     });
+  }
+
+  // ── Library Reports: checkouts and copy-location inventory ─────────────
+  // libraryCheckouts is already the full, admin-only list (see getBootstrap's own comment) — a
+  // training manager viewing this panel simply sees an empty report, same as the Checkout/
+  // Borrower Lookup panels already do today.
+  readonly libraryCheckoutReportRows = computed<LibraryCheckoutReportRow[]>(() => {
+    const studentsById = new Map(this.managerData.students().map((student) => [student.id, student]));
+    const resourcesById = new Map(this.managerData.libraryResources().map((resource) => [resource.id, resource]));
+
+    return this.managerData.libraryCheckouts()
+      .map((checkout) => {
+        const student = studentsById.get(checkout.studentId);
+        const overdue = this.isLibraryCheckoutOverdue(checkout);
+        const status: LibraryCheckoutReportRow['status'] = checkout.status === 'returned' ? 'Returned' : overdue ? 'Overdue' : 'Checked Out';
+
+        return {
+          id: checkout.id,
+          bookTitle: resourcesById.get(checkout.bookId)?.title ?? 'Unknown book',
+          studentName: student ? `${student.name} ${student.surname}`.trim() : 'Unknown learner',
+          checkedOutAt: this.formatReportDateLabel(checkout.checkedOutAt),
+          checkedOutAtValue: this.normalizeReportDateValue(checkout.checkedOutAt),
+          dueDate: checkout.dueDate,
+          status,
+          returnedAt: checkout.returnedAt ? this.formatReportDateLabel(checkout.returnedAt) : '—',
+          fineAmount: checkout.fineAmount,
+          fineStatus: checkout.fineStatus,
+        };
+      })
+      .sort((left, right) => right.checkedOutAtValue.localeCompare(left.checkedOutAtValue));
+  });
+
+  // Grouped by (resource, location) from the optional/supplementary LibraryItemCopyRecord list
+  // (see computeLibraryAvailableCopies' own comment in repository.ts) — a resource with totalCopies
+  // set but no copies individually tracked here simply has no location to report.
+  readonly libraryInventoryReportRows = computed<LibraryInventoryReportRow[]>(() => {
+    const resourcesById = new Map(this.managerData.libraryResources().map((resource) => [resource.id, resource]));
+    const grouped = new Map<string, LibraryInventoryReportRow>();
+
+    for (const copy of this.managerData.libraryItemCopies()) {
+      const resource = resourcesById.get(copy.resourceId);
+      const location = copy.location.trim() || 'Unspecified';
+      const key = `${copy.resourceId}::${location}`;
+      const existing = grouped.get(key) ?? {
+        id: key,
+        location,
+        bookTitle: resource?.title ?? 'Unknown book',
+        classification: resource?.classification ?? '',
+        totalCopiesTracked: 0,
+        availableCopiesTracked: 0,
+        unavailableCopiesTracked: 0,
+      };
+
+      existing.totalCopiesTracked += 1;
+      if (copy.condition === 'good') {
+        existing.availableCopiesTracked += 1;
+      } else {
+        existing.unavailableCopiesTracked += 1;
+      }
+
+      grouped.set(key, existing);
+    }
+
+    return Array.from(grouped.values()).sort((left, right) => left.location.localeCompare(right.location) || left.bookTitle.localeCompare(right.bookTitle));
+  });
+
+  readonly selectedLibraryReportDownloadFormat = signal<ReportDownloadFormat>('CSV');
+  readonly canDownloadLibraryReport = computed(() => this.libraryCheckoutReportRows().length > 0 || this.libraryInventoryReportRows().length > 0);
+
+  updateLibraryReportDownloadFormat(event: Event) {
+    const input = event.target as HTMLSelectElement | null;
+    this.selectedLibraryReportDownloadFormat.set(input?.value === 'XLSX' ? 'XLSX' : 'CSV');
+  }
+
+  private buildLibraryReportExportRows() {
+    const checkoutColumns = ['Book', 'Learner', 'Checked Out', 'Due Date', 'Status', 'Returned', 'Fine Amount', 'Fine Status'];
+    const checkoutRows = this.libraryCheckoutReportRows();
+
+    const inventoryColumns = ['Location', 'Book', 'Classification', 'Copies Tracked', 'Available (Good Condition)', 'Unavailable (Damaged/Lost/Disposed)'];
+    const inventoryRows = this.libraryInventoryReportRows();
+
+    return {
+      checkoutColumns,
+      checkoutRows: checkoutRows.map((row) => [
+        row.bookTitle,
+        row.studentName,
+        row.checkedOutAt,
+        row.dueDate,
+        row.status,
+        row.returnedAt,
+        row.fineAmount,
+        row.fineStatus,
+      ]),
+      inventoryColumns,
+      inventoryRows: inventoryRows.map((row) => [
+        row.location,
+        row.bookTitle,
+        row.classification,
+        row.totalCopiesTracked,
+        row.availableCopiesTracked,
+        row.unavailableCopiesTracked,
+      ]),
+    };
+  }
+
+  downloadLibraryReportCsv() {
+    const { checkoutColumns, checkoutRows, inventoryColumns, inventoryRows } = this.buildLibraryReportExportRows();
+
+    if (!checkoutRows.length && !inventoryRows.length) {
+      return;
+    }
+
+    const lines: (string | number)[][] = [
+      ['Report', 'Library Report'],
+      ['Generated By', this.adminName()],
+      ['Generated On', this.reportGeneratedOnLabel()],
+      ['Checkouts', String(checkoutRows.length)],
+      ['Location Entries', String(inventoryRows.length)],
+      [],
+      ['Books Checked Out'],
+      checkoutColumns,
+      ...checkoutRows,
+      [],
+      ['Resource Locations & Inventory'],
+      inventoryColumns,
+      ...inventoryRows,
+    ];
+
+    const csv = lines
+      .map((line) => line.map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','))
+      .join('\n');
+
+    this.triggerDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), 'LMS-Library-Report.csv');
+  }
+
+  async downloadLibraryReportXlsx() {
+    const { checkoutColumns, checkoutRows, inventoryColumns, inventoryRows } = this.buildLibraryReportExportRows();
+
+    if (!checkoutRows.length && !inventoryRows.length) {
+      return;
+    }
+
+    const xlsx = await import('xlsx');
+    const workbook = xlsx.utils.book_new();
+
+    const summarySheet = xlsx.utils.aoa_to_sheet([
+      ['Report', 'Library Report'],
+      ['Generated By', this.adminName()],
+      ['Generated On', this.reportGeneratedOnLabel()],
+      ['Checkouts', String(checkoutRows.length)],
+      ['Location Entries', String(inventoryRows.length)],
+    ]);
+    xlsx.utils.book_append_sheet(workbook, summarySheet, 'Summary');
+
+    const checkoutSheet = xlsx.utils.aoa_to_sheet([checkoutColumns, ...checkoutRows]);
+    xlsx.utils.book_append_sheet(workbook, checkoutSheet, 'Checked Out');
+
+    const inventorySheet = xlsx.utils.aoa_to_sheet([inventoryColumns, ...inventoryRows]);
+    xlsx.utils.book_append_sheet(workbook, inventorySheet, 'Inventory');
+
+    const workbookArray = xlsx.write(workbook, { bookType: 'xlsx', type: 'array' });
+    this.triggerDownload(
+      new Blob([workbookArray], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      'LMS-Library-Report.xlsx',
+    );
+  }
+
+  downloadLibraryReport() {
+    if (this.selectedLibraryReportDownloadFormat() === 'XLSX') {
+      void this.downloadLibraryReportXlsx();
+      return;
+    }
+
+    this.downloadLibraryReportCsv();
   }
 
   // ── Catalog: item copies (location/condition) ─────────────────────────
