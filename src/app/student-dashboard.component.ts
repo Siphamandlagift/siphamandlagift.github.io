@@ -33,7 +33,7 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
           <h1 class="dashboard-title">Welcome back, {{ studentData.displayName() }}!</h1>
           <p class="dashboard-subtitle">Here is your learning hub snapshot for today.</p>
         </div>
-        <div class="dashboard-search">
+        <div class="dashboard-search" *ngIf="!studentData.libraryOnlyPlan()">
           <div class="dashboard-search-wrap">
             <svg class="dashboard-search-icon" width="16" height="16" fill="none" viewBox="0 0 24 24"><path stroke="#94a3b8" stroke-width="2" stroke-linecap="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0Z"/></svg>
             <input type="search" placeholder="Search courses, badges, updates..." class="dashboard-search-input"
@@ -78,7 +78,7 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
         </div>
       </header>
 
-      <section class="dashboard-stats-row" aria-label="Key metrics">
+      <section class="dashboard-stats-row" aria-label="Key metrics" *ngIf="!studentData.libraryOnlyPlan()">
         <article class="stat-card stat-courses">
           <div class="stat-icon">
             <svg width="28" height="28" fill="none" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="#fbbf24"/><rect x="7" y="9" width="10" height="2" rx="1" fill="#fff"/></svg>
@@ -128,7 +128,7 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
           </div>
         </article>
 
-        <article class="dashboard-progress-panel">
+        <article class="dashboard-progress-panel" *ngIf="!studentData.libraryOnlyPlan()">
           <h2 class="progress-panel-title">This Week</h2>
           <div class="progress-panel-card">
             <div class="progress-panel-label">Learning consistency</div>

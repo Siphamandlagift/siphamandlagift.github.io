@@ -437,6 +437,13 @@ export class StudentDataService {
   readonly assessmentAttempts = this.assessmentAttemptsSignal.asReadonly();
   readonly loadedTrainingManagers = computed(() => this.managerData.trainingManagers());
   readonly libraryAllowed = computed(() => this.managerData.libraryManagementEnabled());
+  // The Library plan is a standalone module-only tier (see plan-features.ts's own comment) — the
+  // generic LMS dashboard sections (enrolled courses/hours/badges stats, the course/badge/updates
+  // search bar, "This Week" progress) have nothing meaningful to show a Library-plan company, so
+  // the dashboard hides those for this plan specifically. Recent Notifications stays, since it can
+  // still carry genuine library alerts (a hold ready for pickup, an overdue book — see
+  // createLibraryHoldReadyNotification/createLibraryOverdueNotification server-side).
+  readonly libraryOnlyPlan = computed(() => this.managerData.plan() === 'library');
   // The server already scopes bootstrap's libraryCheckouts down to just this student's own
   // records for a student session (see repository.ts's getBootstrap) — no studentId filtering
   // needed here, only the "still checked out" status and joining in the book's title for the

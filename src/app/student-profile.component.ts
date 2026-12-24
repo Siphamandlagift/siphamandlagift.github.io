@@ -254,7 +254,7 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
             </span>
             <span class="side-panel-label">Dashboard</span>
           </button>
-          <button [class.active]="selectedPanel() === 'courses'" (click)="selectPanel('courses')">
+          <button *ngIf="coursesAllowed()" [class.active]="selectedPanel() === 'courses'" (click)="selectPanel('courses')">
             <span class="side-panel-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none">
                 <path d="M5 5.5A2.5 2.5 0 0 1 7.5 3h9A2.5 2.5 0 0 1 19 5.5v13a1 1 0 0 1-1.52.85L12 16l-5.48 3.35A1 1 0 0 1 5 18.5v-13Z"></path>
@@ -5554,6 +5554,11 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   // A Starter plan only includes Dashboard/Courses/Calendar/Profile & Settings — see
   // plan-features.ts. managerData.plan is shared across all 3 profile components, populated
   // from the same bootstrap call training-manager-data.service.ts already makes.
+  // Courses is a core Starter-tier feature (see this comment above) but has no place in a
+  // library-only subscription — hidden directly on plan === 'library', not via the shared
+  // starter-equivalent GatedFeature set, since a Starter company still needs it (same reasoning as
+  // Training Providers' own hiding in admin-profile.component.ts).
+  readonly coursesAllowed = computed(() => this.managerData.plan() !== 'library');
   readonly mentorshipAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'student-mentorship'));
   readonly badgesAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'student-badges'));
   readonly performanceAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'student-performance'));
@@ -6281,6 +6286,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
 
   selectPanel(panel: 'dashboard' | 'courses' | 'mentorship' | 'calendar' | 'badges' | 'performance' | 'messages' | 'external-training' | 'idp' | 'library' | 'profile') {
     const gate: Partial<Record<typeof panel, () => boolean>> = {
+      courses: this.coursesAllowed,
       mentorship: this.mentorshipAllowed,
       badges: this.badgesAllowed,
       performance: this.performanceAllowed,
