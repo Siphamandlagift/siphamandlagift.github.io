@@ -19414,7 +19414,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     if (panel === 'library' && !this.managerData.libraryManagementEnabled()) {
       return;
     }
-    if (panel === 'training-providers' && this.managerData.plan() === 'library') {
+    if ((panel === 'training-providers' || panel === 'courses' || panel === 'enrollment' || panel === 'reports') && this.managerData.plan() === 'library') {
       return;
     }
     if (panel === 'library') {
@@ -19497,16 +19497,24 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // — Reports and LMS Settings stay visible but show a narrower menu inside themselves for a
   // restricted plan (see selectedReportView's/selectedSettingsSection's own menus). Library is
   // hidden the same way, but on libraryManagementEnabled — an independent add-on toggle, not a
-  // plan-gated feature (see requireLibraryManagement server-side). Training Providers is hidden
-  // only for the Library plan specifically (not the shared starter-equivalent GatedFeature set —
-  // a Starter company still gets it) since it's a training-management feature with no place in a
-  // library-only subscription.
+  // plan-gated feature (see requireLibraryManagement server-side). Training Providers, Courses,
+  // and Student Enrollment are hidden only for the Library plan specifically (not the shared
+  // starter-equivalent GatedFeature set — a Starter company still gets all three) since they're
+  // training-management features with no place in a library-only subscription. Reports is hidden
+  // for the Library plan too — its only two reports available on a Starter-equivalent plan
+  // (Training/Assignments, see coreReportsAllowed) are themselves training-management reports with
+  // nothing to show a library-only company, so the whole menu would otherwise render empty.
   readonly navItems = computed(() => this.allNavItems.filter((item) =>
     (item.value !== 'succession' || isFeatureAllowedForPlan(this.managerData.plan(), 'admin-succession'))
     && (item.value !== 'library' || this.managerData.libraryManagementEnabled())
-    && (item.value !== 'training-providers' || this.managerData.plan() !== 'library'),
+    && ((item.value !== 'training-providers' && item.value !== 'courses' && item.value !== 'enrollment' && item.value !== 'reports') || this.managerData.plan() !== 'library'),
   ));
   readonly extendedReportsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-reports-extended'));
+  // Training Report and Assignments Report are core Starter-tier reports (see selectReportView's
+  // own comment) but have no place in a library-only subscription — same direct plan() === 'library'
+  // check as navItems' Courses/Student Enrollment/Training Providers above, not the shared
+  // starter-equivalent GatedFeature set.
+  readonly coreReportsAllowed = computed(() => this.managerData.plan() !== 'library');
   readonly hrIntegrationSettingsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-hr-integration'));
   readonly approvalSettingsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-approval-settings'));
   // Gates the Dashboard's own "Overall performance rating" gauge card — KPI/performance is a
@@ -21621,8 +21629,12 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   }
 
   selectReportView(view: AdminReportView) {
-    // Training Report and Assignments Report stay available on every plan — only the other four
-    // (IDP/Performance/Certificates/SETA) are gated behind admin-reports-extended.
+    // Training Report and Assignments Report stay available on every other plan — only the
+    // Library plan has neither (see coreReportsAllowed's own comment).
+    if ((view === 'annual-training' || view === 'assignments-report') && !this.coreReportsAllowed()) {
+      return;
+    }
+    // The other four (IDP/Performance/Certificates/SETA) are gated behind admin-reports-extended.
     if (view !== 'annual-training' && view !== 'assignments-report' && !this.extendedReportsAllowed()) {
       return;
     }
