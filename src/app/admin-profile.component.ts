@@ -63,6 +63,7 @@ import {
   LibraryItemCopyInput,
   LibraryItemCopyRecord,
   LibraryItemCopyCondition,
+  LIBRARY_LOCATIONS,
   LibraryStockTakeRecord,
   LibraryStockTakeEntryRecord,
   LibraryStockTakeEntryResult,
@@ -691,6 +692,15 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
     .map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase());
 
   return words.join(' ') || 'Admin';
+}
+
+// A copy's location is optional, but once set must be one of the fixed LIBRARY_LOCATIONS cities —
+// free text would let the same city get spelled differently across copies, fragmenting the
+// inventory-by-location report and the student discovery screen's location filter.
+const LIBRARY_LOCATION_SET = new Set(LIBRARY_LOCATIONS);
+function libraryLocationValidator(control: AbstractControl): ValidationErrors | null {
+  const value = (control.value ?? '').trim();
+  return !value || LIBRARY_LOCATION_SET.has(value) ? null : { invalidLibraryLocation: true };
 }
 
 @Component({
@@ -8532,7 +8542,15 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
               </label>
               <label>
                 Location
-                <input type="text" [formControl]="form.controls.location" placeholder="e.g. Shelf A3, Main Office" />
+                <input type="text" [formControl]="form.controls.location" list="library-location-options" placeholder="Select or search a city…" />
+                @if (form.controls.location.errors?.['invalidLibraryLocation'] && form.controls.location.touched) {
+                  <span class="field-error">Pick a city from the list.</span>
+                }
+                <datalist id="library-location-options">
+                  @for (city of libraryLocationOptions; track city) {
+                    <option [value]="city"></option>
+                  }
+                </datalist>
               </label>
               <label>
                 Condition
@@ -25248,11 +25266,13 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   }
 
   // ── Catalog: item copies (location/condition) ─────────────────────────
+  readonly libraryLocationOptions = LIBRARY_LOCATIONS;
+
   private createLibraryItemCopyForm(): LibraryItemCopyFormGroup {
     return new FormGroup<LibraryItemCopyFormControls>({
       resourceId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       copyNumber: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-      location: new FormControl('', { nonNullable: true }),
+      location: new FormControl('', { nonNullable: true, validators: [libraryLocationValidator] }),
       condition: new FormControl<LibraryItemCopyCondition>('good', { nonNullable: true, validators: [Validators.required] }),
       notes: new FormControl('', { nonNullable: true }),
     });

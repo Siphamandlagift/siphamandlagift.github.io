@@ -1820,6 +1820,10 @@ export class LmsRepository {
       libraryResources: data.libraryResources,
       libraryAvailableCopies,
       libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems,
+      // Readable by every role, same as libraryResources above (see LibraryItemCopyRecord's own
+      // comment on LmsBootstrapResponse: "a copy's location/condition isn't a student-privacy
+      // concern") — this is what powers the student discovery screen's own location filter.
+      libraryItemCopies: data.libraryItemCopies,
       // Filtered (not emptied), same reasoning as assignmentSubmissions above — a student's own
       // chat widget needs its own conversation history, never another student's.
       libraryHelpTickets: data.libraryHelpTickets.filter((ticket) => ticket.studentId === ownStudentId),

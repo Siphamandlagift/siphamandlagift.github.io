@@ -16,7 +16,7 @@ import {
   StudentMentorshipProgressEntry,
   StudentMentorshipProgressReport,
 } from './student-data.service';
-import { ExternalTrainingRequestRecord, ExternalTrainingRequestStatus, LibraryDigitalRepositoryItemRecord, LibraryResourceRecord, LibraryResourceType, StudentIdpEntry, StudentKpiEntry, StudentKpiScore, TrainingManagerDataService } from './training-manager-data.service';
+import { ExternalTrainingRequestRecord, ExternalTrainingRequestStatus, LibraryDigitalRepositoryItemRecord, LibraryItemCopyRecord, LibraryResourceRecord, LibraryResourceType, LIBRARY_LOCATIONS, StudentIdpEntry, StudentKpiEntry, StudentKpiScore, TrainingManagerDataService } from './training-manager-data.service';
 import { LmsBackendService, type LoginRole } from './lms-backend.service';
 import { LmsBrandingService, LmsBrandThemeOption } from './lms-branding.service';
 import { clearLmsAuthSession, combineDisplayName, companyLoginRoute, companyScopedRoute, createLmsSessionRecord, readLmsCompanyUrlSlug, readLmsSessionRecord, writeLmsCompanyUrlSlug } from './session-auth';
@@ -1624,6 +1624,16 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                 <option value="all">All languages</option>
                 <option *ngFor="let language of libraryDiscoveryLanguageOptions()" [value]="language">{{ language }}</option>
               </select>
+              <input
+                type="search"
+                class="library-discovery-filter"
+                list="student-library-location-options"
+                placeholder="Select or search a city…"
+                [value]="libraryDiscoveryLocationQuery()"
+                (input)="onLibraryDiscoveryLocationQueryInput($event)" />
+              <datalist id="student-library-location-options">
+                <option *ngFor="let city of libraryLocationOptions" [value]="city"></option>
+              </datalist>
             </div>
 
             <ng-container *ngIf="hasLibraryRecommendations()">
@@ -1646,7 +1656,7 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
               </ng-container>
               <article class="utility-card" *ngIf="!filteredLibraryResources().length">
                 <div class="utility-card-title">No resources found</div>
-                <p class="utility-card-copy">Try a different search term, or clear the type/language filters.</p>
+                <p class="utility-card-copy">Try a different search term, or clear the type/language/location filters.</p>
               </article>
             </div>
 
@@ -1673,9 +1683,17 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                 <p class="utility-card-copy">{{ resource.author }} &middot; {{ resource.language }}</p>
                 <div class="library-discovery-card-footer">
                   <ng-container *ngIf="resource.type === 'book'; else libraryDiscoveryLinkAction">
-                    <span class="library-discovery-availability" [class.library-discovery-availability-none]="libraryResourceAvailableCopies(resource) <= 0">
-                      {{ libraryResourceAvailableCopies(resource) > 0 ? (libraryResourceAvailableCopies(resource) + ' of ' + resource.totalCopies + ' copies available') : 'All copies checked out' }}
+                    <span
+                      *ngIf="libraryDiscoveryLocationQuery().trim(); else libraryDiscoveryGlobalAvailability"
+                      class="library-discovery-availability"
+                      [class.library-discovery-availability-none]="libraryResourceAvailableCopiesAtLocation(resource, libraryDiscoveryLocationQuery()) <= 0">
+                      {{ libraryResourceAvailableCopiesAtLocation(resource, libraryDiscoveryLocationQuery()) > 0 ? (libraryResourceAvailableCopiesAtLocation(resource, libraryDiscoveryLocationQuery()) + ' available in ' + libraryDiscoveryLocationQuery()) : ('Not available in ' + libraryDiscoveryLocationQuery()) }}
                     </span>
+                    <ng-template #libraryDiscoveryGlobalAvailability>
+                      <span class="library-discovery-availability" [class.library-discovery-availability-none]="libraryResourceAvailableCopies(resource) <= 0">
+                        {{ libraryResourceAvailableCopies(resource) > 0 ? (libraryResourceAvailableCopies(resource) + ' of ' + resource.totalCopies + ' copies available') : 'All copies checked out' }}
+                      </span>
+                    </ng-template>
                   </ng-container>
                   <ng-template #libraryDiscoveryLinkAction>
                     <a [href]="resource.link" target="_blank" rel="noopener noreferrer" class="library-discovery-open-link">Open resource</a>
@@ -5552,6 +5570,14 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   readonly libraryDiscoverySearchQuery = signal('');
   readonly libraryDiscoveryTypeFilter = signal<'all' | LibraryResourceType>('all');
   readonly libraryDiscoveryLanguageFilter = signal('all');
+  // Same select-or-search city list the admin's "Add/Edit Copy" form uses (see LIBRARY_LOCATIONS)
+  // — lets a student find out whether a book is available in their own city. Only ever narrows the
+  // 'book' results (electronic/research-material resources aren't tied to a physical location at
+  // all), and only counts 'good'-condition copies, same simplification as the admin's own
+  // location/inventory report (a checkout isn't tied to one specific copy, so "available" can't be
+  // adjusted per-location beyond that).
+  readonly libraryDiscoveryLocationQuery = signal('');
+  readonly libraryLocationOptions = LIBRARY_LOCATIONS;
   readonly viewingDigitalRepositoryItem = signal<LibraryDigitalRepositoryItemRecord | null>(null);
 
   openDigitalRepositoryItemPreview(item: LibraryDigitalRepositoryItemRecord) {
@@ -5705,6 +5731,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   readonly filteredLibraryResources = computed(() => {
     const typeFilter = this.libraryDiscoveryTypeFilter();
     const languageFilter = this.libraryDiscoveryLanguageFilter();
+    const locationQuery = this.libraryDiscoveryLocationQuery().trim().toLowerCase();
     const queryTokens = this.libraryQueryTokens();
     const interests = this.selectedLibraryInterests();
 
@@ -5713,6 +5740,13 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
         return false;
       }
       if (languageFilter !== 'all' && resource.language !== languageFilter) {
+        return false;
+      }
+      // A location search only ever makes sense for a physical 'book' — electronic resources/
+      // research material aren't tied to any one city (see libraryResourceAvailableCopies' own
+      // comment). A book stays in the results as long as the location carries it at all — whether
+      // it's currently available there is shown per-card (see libraryResourceAvailableCopiesAtLocation).
+      if (locationQuery && (resource.type !== 'book' || !this.libraryResourceHasCopiesAtLocation(resource, locationQuery))) {
         return false;
       }
       return true;
@@ -5822,6 +5856,10 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     this.libraryDiscoveryLanguageFilter.set((event.target as HTMLSelectElement).value);
   }
 
+  onLibraryDiscoveryLocationQueryInput(event: Event) {
+    this.libraryDiscoveryLocationQuery.set((event.target as HTMLInputElement).value);
+  }
+
   libraryResourceTypeLabel(type: LibraryResourceType): string {
     switch (type) {
       case 'book': return 'Book';
@@ -5835,6 +5873,33 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   // exists here for electronic resources/research material, which are always accessible).
   libraryResourceAvailableCopies(resource: LibraryResourceRecord): number {
     return this.managerData.libraryAvailableCopies()[resource.id] ?? 0;
+  }
+
+  // Counts only this resource's 'good'-condition tracked copies whose location contains the given
+  // (case-insensitive) search text — same simplification as the admin's own inventory report: a
+  // checkout isn't tied to one specific copy, so this can't be adjusted for active checkouts at
+  // that location specifically, only for condition.
+  libraryResourceAvailableCopiesAtLocation(resource: LibraryResourceRecord, locationQuery: string): number {
+    const query = locationQuery.trim().toLowerCase();
+    if (!query) {
+      return 0;
+    }
+    return this.managerData.libraryItemCopies().filter((copy: LibraryItemCopyRecord) =>
+      copy.resourceId === resource.id
+      && copy.condition === 'good'
+      && copy.location.trim().toLowerCase().includes(query),
+    ).length;
+  }
+
+  // Whether this resource has ANY tracked copy (any condition) at a matching location — this is
+  // what the location filter narrows results to, same "does this location carry it at all" idea as
+  // the type/language filters above. libraryResourceAvailableCopiesAtLocation (good-condition only)
+  // then decides whether to show "available" or "not available" for the ones that pass.
+  private libraryResourceHasCopiesAtLocation(resource: LibraryResourceRecord, locationQuery: string): boolean {
+    const query = locationQuery.trim().toLowerCase();
+    return this.managerData.libraryItemCopies().some((copy: LibraryItemCopyRecord) =>
+      copy.resourceId === resource.id && copy.location.trim().toLowerCase().includes(query),
+    );
   }
   readonly studentTheme = computed<LmsBrandThemeOption>(
     () => this.branding.themeOptions.find((theme) => theme.id === this.studentData.settings().themePreference) ?? this.branding.currentTheme(),
