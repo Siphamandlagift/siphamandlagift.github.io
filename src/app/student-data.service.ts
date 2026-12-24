@@ -21,6 +21,16 @@ export type StudentProfileData = {
   passwordUpdatedAt: string;
 };
 
+// The student dashboard's "Books checked out" card — a trimmed projection of
+// LibraryCheckoutRecord joined with the book's title, never the raw record (which also carries
+// fine/return-history fields the dashboard has no use for).
+export type StudentLibraryCheckoutSummary = {
+  id: string;
+  bookTitle: string;
+  dueDate: string;
+  overdue: boolean;
+};
+
 export type StudentMentorshipProfile = {
   menteeName: string;
   menteeSurname: string;
@@ -426,6 +436,23 @@ export class StudentDataService {
   readonly courseNavigationRequest = this.courseNavigationRequestSignal.asReadonly();
   readonly assessmentAttempts = this.assessmentAttemptsSignal.asReadonly();
   readonly loadedTrainingManagers = computed(() => this.managerData.trainingManagers());
+  readonly libraryAllowed = computed(() => this.managerData.libraryManagementEnabled());
+  // The server already scopes bootstrap's libraryCheckouts down to just this student's own
+  // records for a student session (see repository.ts's getBootstrap) — no studentId filtering
+  // needed here, only the "still checked out" status and joining in the book's title for the
+  // dashboard's "Books checked out" card.
+  readonly myCheckedOutBooks = computed<StudentLibraryCheckoutSummary[]>(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const resourcesById = new Map(this.managerData.libraryResources().map((resource) => [resource.id, resource]));
+    return this.managerData.libraryCheckouts()
+      .filter((checkout) => checkout.status === 'checked-out')
+      .map((checkout) => ({
+        id: checkout.id,
+        bookTitle: resourcesById.get(checkout.bookId)?.title ?? 'Unknown book',
+        dueDate: checkout.dueDate,
+        overdue: checkout.dueDate < today,
+      }));
+  });
   readonly badges = computed<StudentBadge[]>(() => {
     const persistedIds = new Set(this.persistedEarnedBadgeIdsSignal());
     const completedCourses = this.completedCourses();

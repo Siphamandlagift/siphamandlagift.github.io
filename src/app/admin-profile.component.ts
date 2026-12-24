@@ -1178,6 +1178,17 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                       <option value="Inactive">Inactive</option>
                     </select>
                   </label>
+                  @if (managerData.libraryManagementEnabled()) {
+                    <div class="admin-user-library-section">
+                      <h3 class="admin-user-library-heading">Library — Books checked out</h3>
+                      @for (checkout of editingUserLibraryCheckouts(); track checkout.id) {
+                        <p class="admin-user-library-row">{{ libraryBookTitle(checkout.bookId) }} — due {{ checkout.dueDate }}{{ isLibraryCheckoutOverdue(checkout) ? ' (overdue)' : '' }}</p>
+                      } @empty {
+                        <p class="admin-field-hint">No books currently checked out.</p>
+                      }
+                    </div>
+                  }
+
                   <div class="admin-form-actions">
                     <button type="submit" class="admin-primary-btn" [disabled]="userEditForm.invalid">Save changes</button>
                     <button type="button" class="admin-secondary-btn" (click)="cancelUserEdit()">Cancel</button>
@@ -6713,7 +6724,7 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   <p class="eyebrow">Checkout a book</p>
                 </div>
 
-                <form class="admin-edit-form" (ngSubmit)="submitLibraryCheckout()">
+                <div class="admin-edit-form">
                   <label>
                     Book
                     <select [formControl]="checkoutBookIdControl">
@@ -6746,11 +6757,11 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
                   }
 
                   <div class="admin-form-actions">
-                    <button type="submit" class="admin-primary-btn" [disabled]="checkingOutBook() || checkoutBookIdControl.invalid || checkoutStudentIdControl.invalid || checkoutDueDateControl.invalid">
+                    <button type="button" class="admin-primary-btn" [disabled]="checkingOutBook() || checkoutBookIdControl.invalid || checkoutStudentIdControl.invalid || checkoutDueDateControl.invalid" (click)="submitLibraryCheckout()">
                       {{ checkingOutBook() ? 'Checking out…' : 'Check out' }}
                     </button>
                   </div>
-                </form>
+                </div>
               </section>
 
               <section class="admin-section-card">
@@ -12087,6 +12098,28 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
     .admin-form-actions {
       grid-column: 1 / -1;
       justify-content: flex-end;
+    }
+
+    .admin-user-library-section {
+      grid-column: 1 / -1;
+      display: grid;
+      gap: 0.4rem;
+      padding: 0.9rem 1rem;
+      border-radius: 14px;
+      background: #f8fafc;
+    }
+
+    .admin-user-library-heading {
+      margin: 0 0 0.2rem;
+      color: #14213d;
+      font-size: 0.95rem;
+      font-weight: 700;
+    }
+
+    .admin-user-library-row {
+      margin: 0;
+      color: #475569;
+      font-size: 0.9rem;
     }
 
     .admin-section-card-header span,
@@ -19947,6 +19980,17 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
 
     return this.users().find((student) => student.id === selectedId) ?? null;
+  });
+  // Surfaces this user's currently-borrowed books right on their own admin record — the Library
+  // sidebar's separate Checkout/Borrower Lookup panels show the same data, but this is the one
+  // place a book checkout is actually linked back to the learner's record itself.
+  readonly editingUserLibraryCheckouts = computed(() => {
+    const selectedId = this.editingUserId();
+    if (!selectedId) {
+      return [];
+    }
+
+    return this.managerData.libraryCheckouts().filter((checkout) => checkout.studentId === selectedId && checkout.status === 'checked-out');
   });
   readonly editingAnnualReportRequest = computed(() => {
     const selectedId = this.editingAnnualReportRequestId();

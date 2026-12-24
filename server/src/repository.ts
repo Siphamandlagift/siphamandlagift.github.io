@@ -1734,9 +1734,11 @@ export class LmsRepository {
         // A shared help-desk queue, not line-management-restricted — both admin and manager see
         // every student's escalated chat, same reasoning as libraryResources above.
         libraryHelpTickets: data.libraryHelpTickets,
-        // Administrator only — the raw checkout record names the borrowing student, which is an
-        // admin management concern, not something to hand to a training manager (there's no
-        // separate "librarian" role in v1).
+        // Administrator only (for this, the full-roster branch) — the raw checkout record names
+        // the borrowing student, which is an admin management concern, not something to hand to a
+        // training manager (there's no separate "librarian" role in v1). A student session takes
+        // the other branch below and gets this same field filtered to just their own records —
+        // see that branch's own comment.
         libraryCheckouts: isAdministrator ? data.libraryCheckouts : [],
         libraryHolds: isAdministrator ? data.libraryHolds : [],
         // Acquisitions — a flat, ownerless, purely financial/procurement directory, same
@@ -1814,14 +1816,18 @@ export class LmsRepository {
       trainingProgrammes: [],
       // The whole point of this feature: a student's search & discovery screen needs the real
       // catalog and real availability — see libraryResources/libraryAvailableCopies' own comments
-      // on LmsBootstrapResponse. libraryCheckouts itself (the raw, student-naming record) stays
-      // admin-only and is simply never part of this branch's return shape.
+      // on LmsBootstrapResponse.
       libraryResources: data.libraryResources,
       libraryAvailableCopies,
       libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems,
       // Filtered (not emptied), same reasoning as assignmentSubmissions above — a student's own
       // chat widget needs its own conversation history, never another student's.
       libraryHelpTickets: data.libraryHelpTickets.filter((ticket) => ticket.studentId === ownStudentId),
+      // Filtered (not emptied), same reasoning as libraryHelpTickets just above — a student's own
+      // dashboard "Books checked out" card needs their own checkout history, never another
+      // student's. Unlike the privileged branch's admin-only restriction (see that branch's own
+      // comment), there's nothing sensitive about a student seeing their own borrowing record.
+      libraryCheckouts: data.libraryCheckouts.filter((checkout) => checkout.studentId === ownStudentId),
     };
   }
 

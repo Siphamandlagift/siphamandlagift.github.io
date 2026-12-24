@@ -165,6 +165,17 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
             </div>
           </div>
         </article>
+
+        <article class="dashboard-library-panel" *ngIf="studentData.libraryAllowed()">
+          <h2 class="progress-panel-title">Books Checked Out</h2>
+          <div class="library-checkout-list">
+            <div *ngIf="!studentData.myCheckedOutBooks().length" class="notifications-empty">No books currently checked out.</div>
+            <article *ngFor="let book of studentData.myCheckedOutBooks()" class="library-checkout-card" [class.library-checkout-overdue]="book.overdue">
+              <span class="library-checkout-title">{{ book.bookTitle }}</span>
+              <span class="library-checkout-due">Due {{ book.dueDate }}{{ book.overdue ? ' (overdue)' : '' }}</span>
+            </article>
+          </div>
+        </article>
       </section>
     </section>
   `,
@@ -423,10 +434,48 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
       padding: 1.5rem;
     }
 
-    .dashboard-succession-panel {
+    .dashboard-succession-panel,
+    .dashboard-library-panel {
       grid-column: 1 / -1;
       display: grid;
       gap: 0.9rem;
+    }
+
+    .library-checkout-list {
+      display: grid;
+      gap: 0.85rem;
+    }
+
+    .library-checkout-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1rem 1.15rem;
+      border-radius: 16px;
+      background: #f8fafc;
+      border-left: 4px solid #60a5fa;
+    }
+
+    .library-checkout-card.library-checkout-overdue {
+      border-left-color: #ef4444;
+    }
+
+    .library-checkout-title {
+      color: #14213d;
+      font-size: 0.96rem;
+      font-weight: 700;
+    }
+
+    .library-checkout-due {
+      color: #64748b;
+      font-size: 0.88rem;
+      white-space: nowrap;
+    }
+
+    .library-checkout-overdue .library-checkout-due {
+      color: #ef4444;
+      font-weight: 700;
     }
 
     .succession-panel-header {

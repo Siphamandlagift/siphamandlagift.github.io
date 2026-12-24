@@ -1563,10 +1563,13 @@ export type LmsBootstrapResponse = {
   // directory, not something a student has any reason to see.
   trainingProviders: TrainingProviderRecord[];
   trainingProgrammes: TrainingProgrammeRecord[];
-  // Administrator only — a training manager gets an empty array here (see getBootstrap): the raw
-  // checkout record names the borrowing student, which is the admin's own management concern,
-  // not something to surface on the shared roster (libraryResources/libraryAvailableCopies above
-  // are the privacy-safe projection every role gets instead).
+  // Administrator sees every student's checkout, a training manager gets an empty array (see
+  // getBootstrap) — the raw checkout record names the borrowing student, which is the admin's own
+  // management concern, not something to surface on the shared roster
+  // (libraryResources/libraryAvailableCopies above are the privacy-safe projection every role gets
+  // instead). A student session gets this same field filtered to just their own checkouts, for
+  // their dashboard's "Books checked out" card — there's nothing sensitive about a student seeing
+  // their own borrowing record.
   libraryCheckouts: LibraryCheckoutRecord[];
   // Administrator only, same reasoning as libraryCheckouts above — a hold also names a specific
   // student, and there's no student-facing request/hold action in v1.
