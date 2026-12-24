@@ -289,6 +289,17 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
               <span class="side-panel-label">Mentorship</span>
             </button>
           }
+          @if (libraryAllowed()) {
+            <button [class.active]="selectedPanel() === 'library'" (click)="selectPanel('library')">
+              <span class="side-panel-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none">
+                  <path d="M4 5.5c2.2-1 4.6-1 6.8 0v13c-2.2-1-4.6-1-6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                  <path d="M20 5.5c-2.2-1-4.6-1-6.8 0v13c2.2-1 4.6-1 6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                </svg>
+              </span>
+              <span class="side-panel-label">Library</span>
+            </button>
+          }
           <button [class.active]="selectedPanel() === 'calendar'" (click)="selectPanel('calendar')">
             <span class="side-panel-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none">
@@ -352,17 +363,6 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                 </svg>
               </span>
               <span class="side-panel-label">Messages</span>
-            </button>
-          }
-          @if (libraryAllowed()) {
-            <button [class.active]="selectedPanel() === 'library'" (click)="selectPanel('library')">
-              <span class="side-panel-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none">
-                  <path d="M4 5.5c2.2-1 4.6-1 6.8 0v13c-2.2-1-4.6-1-6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                  <path d="M20 5.5c-2.2-1-4.6-1-6.8 0v13c2.2-1 4.6-1 6.8 0v-13Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
-                </svg>
-              </span>
-              <span class="side-panel-label">Library</span>
             </button>
           }
           <button [class.active]="selectedPanel() === 'profile'" (click)="selectPanel('profile')">
