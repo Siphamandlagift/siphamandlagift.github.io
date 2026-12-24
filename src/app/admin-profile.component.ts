@@ -1551,29 +1551,54 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
                     <div class="admin-metric-copy">Users with active LMS access status.</div>
                   </article>
 
-                  <article class="admin-metric-card admin-metric-card-inactive">
-                    <span class="admin-metric-icon" aria-hidden="true">
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                        <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/>
-                        <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                      </svg>
-                    </span>
-                    <div class="admin-metric-label">Non Active Users</div>
-                    <div class="admin-metric-value">{{ inactiveUsersCount() }}</div>
-                    <div class="admin-metric-copy">Users currently marked as inactive.</div>
-                  </article>
+                  @if (libraryOnlyPlan()) {
+                    <article class="admin-metric-card admin-metric-card-overdue">
+                      <span class="admin-metric-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/>
+                          <path d="M12 7.5v5l3.2 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                      </span>
+                      <div class="admin-metric-label">Overdue Checkouts</div>
+                      <div class="admin-metric-value">{{ libraryOverdueCheckoutsCount() }}</div>
+                      <div class="admin-metric-copy">Books not yet returned past their due date.</div>
+                    </article>
 
-                  <article class="admin-metric-card admin-metric-card-accent admin-metric-card-learners">
-                    <span class="admin-metric-icon" aria-hidden="true">
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                        <path d="M12 4.5 3 8.75l9 4.25 9-4.25L12 4.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-                        <path d="M6.5 11v4.2c0 1.4 2.46 2.55 5.5 2.55s5.5-1.15 5.5-2.55V11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                      </svg>
-                    </span>
-                    <div class="admin-metric-label">Assigned Learners</div>
-                    <div class="admin-metric-value">{{ managerData.assignedStudentsCount() }}</div>
-                    <div class="admin-metric-copy">Learners assigned to at least one offering.</div>
-                  </article>
+                    <article class="admin-metric-card admin-metric-card-accent admin-metric-card-learners">
+                      <span class="admin-metric-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                          <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                        </svg>
+                      </span>
+                      <div class="admin-metric-label">Books Checked Out</div>
+                      <div class="admin-metric-value">{{ libraryCheckedOutCount() }}</div>
+                      <div class="admin-metric-copy">Books currently on loan.</div>
+                    </article>
+                  } @else {
+                    <article class="admin-metric-card admin-metric-card-inactive">
+                      <span class="admin-metric-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                          <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/>
+                          <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                      </span>
+                      <div class="admin-metric-label">Non Active Users</div>
+                      <div class="admin-metric-value">{{ inactiveUsersCount() }}</div>
+                      <div class="admin-metric-copy">Users currently marked as inactive.</div>
+                    </article>
+
+                    <article class="admin-metric-card admin-metric-card-accent admin-metric-card-learners">
+                      <span class="admin-metric-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                          <path d="M12 4.5 3 8.75l9 4.25 9-4.25L12 4.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                          <path d="M6.5 11v4.2c0 1.4 2.46 2.55 5.5 2.55s5.5-1.15 5.5-2.55V11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                      </span>
+                      <div class="admin-metric-label">Assigned Learners</div>
+                      <div class="admin-metric-value">{{ managerData.assignedStudentsCount() }}</div>
+                      <div class="admin-metric-copy">Learners assigned to at least one offering.</div>
+                    </article>
+                  }
                 </div>
 
               @if (dashboardPerformanceAllowed()) {
@@ -1676,31 +1701,59 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
                   </div>
                 </article>
 
-                <article class="admin-section-card">
-                  <div class="admin-section-card-header">
-                    <div class="admin-section-card-heading">
-                      <span class="admin-section-card-icon" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                          <path d="M4 19.5V6.2c0-.94.76-1.7 1.7-1.7h4.6l1.4 1.7h6.6c.94 0 1.7.76 1.7 1.7v9.6c0 .94-.76 1.7-1.7 1.7H4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-                        </svg>
-                      </span>
-                      <h2>Learning status summary</h2>
-                    </div>
-                    <span>{{ totalUsersCount() }} total</span>
-                  </div>
-
-                  <div class="admin-status-list">
-                    @for (item of learningStatusSummary(); track item.label) {
-                      <div class="admin-status-row">
-                        <div class="admin-status-meta">
-                          <span class="admin-status-dot" [style.background]="item.color"></span>
-                          <strong>{{ item.label }}</strong>
-                        </div>
-                        <span>{{ item.count }}</span>
+                @if (libraryOnlyPlan()) {
+                  <article class="admin-section-card">
+                    <div class="admin-section-card-header">
+                      <div class="admin-section-card-heading">
+                        <span class="admin-section-card-icon" aria-hidden="true">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                          </svg>
+                        </span>
+                        <h2>Circulation summary</h2>
                       </div>
-                    }
-                  </div>
-                </article>
+                      <span>{{ managerData.libraryResources().length }} catalog items</span>
+                    </div>
+
+                    <div class="admin-status-list">
+                      @for (item of librarySnapshotSummary(); track item.label) {
+                        <div class="admin-status-row">
+                          <div class="admin-status-meta">
+                            <span class="admin-status-dot" [style.background]="item.color"></span>
+                            <strong>{{ item.label }}</strong>
+                          </div>
+                          <span>{{ item.count }}</span>
+                        </div>
+                      }
+                    </div>
+                  </article>
+                } @else {
+                  <article class="admin-section-card">
+                    <div class="admin-section-card-header">
+                      <div class="admin-section-card-heading">
+                        <span class="admin-section-card-icon" aria-hidden="true">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M4 19.5V6.2c0-.94.76-1.7 1.7-1.7h4.6l1.4 1.7h6.6c.94 0 1.7.76 1.7 1.7v9.6c0 .94-.76 1.7-1.7 1.7H4Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                          </svg>
+                        </span>
+                        <h2>Learning status summary</h2>
+                      </div>
+                      <span>{{ totalUsersCount() }} total</span>
+                    </div>
+
+                    <div class="admin-status-list">
+                      @for (item of learningStatusSummary(); track item.label) {
+                        <div class="admin-status-row">
+                          <div class="admin-status-meta">
+                            <span class="admin-status-dot" [style.background]="item.color"></span>
+                            <strong>{{ item.label }}</strong>
+                          </div>
+                          <span>{{ item.count }}</span>
+                        </div>
+                      }
+                    </div>
+                  </article>
+                }
               </div>
             </section>
           }
@@ -12192,6 +12245,11 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
       color: #475569;
     }
 
+    .admin-metric-card-overdue .admin-metric-icon {
+      background: rgba(239, 68, 68, 0.14);
+      color: #b91c1c;
+    }
+
     .admin-metric-card-learners .admin-metric-icon {
       background: rgba(139, 92, 246, 0.13);
       color: #6d28d9;
@@ -19515,6 +19573,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // check as navItems' Courses/Student Enrollment/Training Providers above, not the shared
   // starter-equivalent GatedFeature set.
   readonly coreReportsAllowed = computed(() => this.managerData.plan() !== 'library');
+  // Same plan() === 'library' check, named for readability where the Dashboard swaps its generic
+  // training-centric cards for library-management ones (see librarySnapshotSummary and friends).
+  readonly libraryOnlyPlan = computed(() => this.managerData.plan() === 'library');
   readonly hrIntegrationSettingsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-hr-integration'));
   readonly approvalSettingsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-approval-settings'));
   // Gates the Dashboard's own "Overall performance rating" gauge card — KPI/performance is a
@@ -20172,6 +20233,23 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       { label: 'Not Yet Started', count: countBy('Not Yet Started'), color: '#f59e0b' },
     ];
   });
+  // The Dashboard's library-plan cards (see libraryOnlyPlan) — courses/enrollment have no place in
+  // a library-only subscription (see navItems' own comment), so these replace "Assigned Learners"
+  // and "Learning status summary" with the circulation metrics a library admin actually watches.
+  readonly libraryOverdueCheckoutsCount = computed(() =>
+    this.managerData.libraryCheckouts().filter((checkout) => this.isLibraryCheckoutOverdue(checkout)).length,
+  );
+  readonly libraryCheckedOutCount = computed(() =>
+    this.managerData.libraryCheckouts().filter((checkout) => checkout.status === 'checked-out').length,
+  );
+  readonly libraryHoldsPendingCount = computed(() =>
+    this.managerData.libraryHolds().filter((hold) => hold.status === 'pending').length,
+  );
+  readonly librarySnapshotSummary = computed(() => [
+    { label: 'Checked Out', count: this.libraryCheckedOutCount(), color: '#3b82f6' },
+    { label: 'Overdue', count: this.libraryOverdueCheckoutsCount(), color: '#ef4444' },
+    { label: 'Holds Pending', count: this.libraryHoldsPendingCount(), color: '#f59e0b' },
+  ]);
   readonly reportOfferingTitlesById = computed(() =>
     new Map(this.managerData.offerings().map((offering) => [offering.id, offering.title])),
   );
