@@ -144,7 +144,7 @@ export type StudentCalendarEvent = {
   id: string;
   date: Date;
   title: string;
-  kind: 'course' | 'assignment';
+  kind: 'course' | 'assignment' | 'holiday';
   courseName?: string;
   offeringId?: string;
   stepId?: string;
@@ -432,7 +432,16 @@ export class StudentDataService {
   readonly courses = this.coursesSignal.asReadonly();
   readonly certificatesAndLicences = this.certificatesAndLicencesSignal.asReadonly();
   readonly issuedCertificates = this.issuedCertificatesSignal.asReadonly();
-  readonly calendarEvents = computed(() => this.buildCalendarEvents(this.coursesSignal(), this.managerData.offerings()));
+  readonly calendarEvents = computed(() => {
+    const courseEvents = this.buildCalendarEvents(this.coursesSignal(), this.managerData.offerings());
+    const currentYear = new Date().getFullYear();
+    // A few years either side of "now" comfortably covers everything the month-grid and Upcoming
+    // Events views can actually show. This doesn't need to re-derive on the passage of time itself —
+    // the computed only reruns when courses/offerings change — and a browser session only lasts
+    // minutes/hours, not long enough to drift outside this window.
+    const holidayEvents = this.buildSouthAfricanHolidayEvents([currentYear - 1, currentYear, currentYear + 1, currentYear + 2]);
+    return [...courseEvents, ...holidayEvents].sort((left, right) => left.date.getTime() - right.date.getTime());
+  });
   readonly courseNavigationRequest = this.courseNavigationRequestSignal.asReadonly();
   readonly assessmentAttempts = this.assessmentAttemptsSignal.asReadonly();
   readonly loadedTrainingManagers = computed(() => this.managerData.trainingManagers());
@@ -1864,6 +1873,80 @@ export class StudentDataService {
     }
 
     return currentIds.some((id, index) => id !== nextIds[index]);
+  }
+
+  // South Africa's Public Holidays Act, 1994: twelve fixed-date-or-Easter-derived holidays, plus
+  // (Section 2(1)) whenever one of them falls on a Sunday, the following Monday becomes an
+  // additional public holiday — the Sunday date itself doesn't move, a second holiday is created,
+  // same as official government calendars list it.
+  private buildSouthAfricanHolidayEvents(years: number[]): StudentCalendarEvent[] {
+    return years.flatMap((year) => {
+      const easterSunday = this.calculateEasterSunday(year);
+      const goodFriday = this.addDays(easterSunday, -2);
+      const familyDay = this.addDays(easterSunday, 1);
+
+      const holidays: { date: Date; title: string }[] = [
+        { date: new Date(year, 0, 1), title: "New Year's Day" },
+        { date: new Date(year, 2, 21), title: 'Human Rights Day' },
+        { date: goodFriday, title: 'Good Friday' },
+        { date: familyDay, title: 'Family Day' },
+        { date: new Date(year, 3, 27), title: 'Freedom Day' },
+        { date: new Date(year, 4, 1), title: "Workers' Day" },
+        { date: new Date(year, 5, 16), title: 'Youth Day' },
+        { date: new Date(year, 7, 9), title: "National Women's Day" },
+        { date: new Date(year, 8, 24), title: 'Heritage Day' },
+        { date: new Date(year, 11, 16), title: 'Day of Reconciliation' },
+        { date: new Date(year, 11, 25), title: 'Christmas Day' },
+        { date: new Date(year, 11, 26), title: 'Day of Goodwill' },
+      ];
+
+      return holidays.flatMap(({ date, title }) => {
+        const event: StudentCalendarEvent = {
+          id: `holiday-${year}-${title}`,
+          date,
+          title,
+          kind: 'holiday',
+        };
+
+        if (date.getDay() !== 0) {
+          return [event];
+        }
+
+        const observed: StudentCalendarEvent = {
+          id: `holiday-${year}-${title}-observed`,
+          date: this.addDays(date, 1),
+          title: `${title} (observed)`,
+          kind: 'holiday',
+        };
+        return [event, observed];
+      });
+    });
+  }
+
+  // Meeus/Jones/Butcher Gregorian Easter algorithm — Good Friday and Family Day are both defined
+  // relative to Easter Sunday, not a fixed calendar date.
+  private calculateEasterSunday(year: number): Date {
+    const a = year % 19;
+    const b = Math.floor(year / 100);
+    const c = year % 100;
+    const d = Math.floor(b / 4);
+    const e = b % 4;
+    const f = Math.floor((b + 8) / 25);
+    const g = Math.floor((b - f + 1) / 3);
+    const h = (19 * a + b - d - g + 15) % 30;
+    const i = Math.floor(c / 4);
+    const k = c % 4;
+    const l = (32 + 2 * e + 2 * i - h - k) % 7;
+    const m = Math.floor((a + 11 * h + 22 * l) / 451);
+    const month = Math.floor((h + l - 7 * m + 114) / 31);
+    const day = ((h + l - 7 * m + 114) % 31) + 1;
+    return new Date(year, month - 1, day);
+  }
+
+  private addDays(date: Date, days: number): Date {
+    const result = new Date(date);
+    result.setDate(result.getDate() + days);
+    return result;
   }
 
   private buildCalendarEvents(courses: StudentCourse[], offerings: TrainingOffering[]) {

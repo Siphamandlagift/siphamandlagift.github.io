@@ -98,9 +98,11 @@ type CalendarDay = {
               <ul class="event-list">
                 @for (event of selectedDayEvents(); track event.id) {
                   <li class="event-item" [class]="'event-item-' + eventUrgency(event)" [class.event-item-clickable]="!!event.actionLabel" [title]="eventTooltip(event)">
-                    <span class="event-icon" [class.event-icon-assignment]="event.kind === 'assignment'" aria-hidden="true">
+                    <span class="event-icon" [class.event-icon-assignment]="event.kind === 'assignment'" [class.event-icon-holiday]="event.kind === 'holiday'" aria-hidden="true">
                       @if (event.kind === 'assignment') {
                         <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+                      } @else if (event.kind === 'holiday') {
+                        <svg viewBox="0 0 24 24"><path d="M5 21V3M5 4h14l-3 4 3 4H5" /></svg>
                       } @else {
                         <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z" /></svg>
                       }
@@ -130,9 +132,11 @@ type CalendarDay = {
               <ul class="event-list">
                 @for (event of upcomingEvents(); track event.id) {
                   <li class="event-item" [class]="'event-item-' + eventUrgency(event)" [class.event-item-clickable]="!!event.actionLabel" [title]="eventTooltip(event)">
-                    <span class="event-icon" [class.event-icon-assignment]="event.kind === 'assignment'" aria-hidden="true">
+                    <span class="event-icon" [class.event-icon-assignment]="event.kind === 'assignment'" [class.event-icon-holiday]="event.kind === 'holiday'" aria-hidden="true">
                       @if (event.kind === 'assignment') {
                         <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
+                      } @else if (event.kind === 'holiday') {
+                        <svg viewBox="0 0 24 24"><path d="M5 21V3M5 4h14l-3 4 3 4H5" /></svg>
                       } @else {
                         <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z" /></svg>
                       }
@@ -501,6 +505,11 @@ type CalendarDay = {
     .event-icon-assignment {
       background: rgba(217, 119, 6, 0.14);
       color: #b45309;
+    }
+
+    .event-icon-holiday {
+      background: rgba(21, 128, 61, 0.14);
+      color: #15803d;
     }
 
     .event-icon svg {
