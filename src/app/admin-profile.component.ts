@@ -19472,7 +19472,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     if (panel === 'library' && !this.managerData.libraryManagementEnabled()) {
       return;
     }
-    if ((panel === 'training-providers' || panel === 'courses' || panel === 'enrollment' || panel === 'reports') && this.managerData.plan() === 'library') {
+    if (this.libraryOnlyHiddenNavItems.has(panel) && this.managerData.plan() === 'library') {
       return;
     }
     if (panel === 'library') {
@@ -19556,16 +19556,20 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // restricted plan (see selectedReportView's/selectedSettingsSection's own menus). Library is
   // hidden the same way, but on libraryManagementEnabled — an independent add-on toggle, not a
   // plan-gated feature (see requireLibraryManagement server-side). Training Providers, Courses,
-  // and Student Enrollment are hidden only for the Library plan specifically (not the shared
-  // starter-equivalent GatedFeature set — a Starter company still gets all three) since they're
-  // training-management features with no place in a library-only subscription. Reports is hidden
-  // for the Library plan too — its only two reports available on a Starter-equivalent plan
-  // (Training/Assignments, see coreReportsAllowed) are themselves training-management reports with
-  // nothing to show a library-only company, so the whole menu would otherwise render empty.
+  // Student Enrollment, and Training Programmes are hidden only for the Library plan specifically
+  // (not the shared starter-equivalent GatedFeature set — a Starter company still gets all four)
+  // since they're training-management features with no place in a library-only subscription.
+  // Reports is hidden for the Library plan too — its only two reports available on a
+  // Starter-equivalent plan (Training/Assignments, see coreReportsAllowed) are themselves
+  // training-management reports with nothing to show a library-only company, so the whole menu
+  // would otherwise render empty.
+  private readonly libraryOnlyHiddenNavItems: ReadonlySet<AdminPanel> = new Set([
+    'training-providers', 'courses', 'enrollment', 'reports', 'training-programmes',
+  ]);
   readonly navItems = computed(() => this.allNavItems.filter((item) =>
     (item.value !== 'succession' || isFeatureAllowedForPlan(this.managerData.plan(), 'admin-succession'))
     && (item.value !== 'library' || this.managerData.libraryManagementEnabled())
-    && ((item.value !== 'training-providers' && item.value !== 'courses' && item.value !== 'enrollment' && item.value !== 'reports') || this.managerData.plan() !== 'library'),
+    && (!this.libraryOnlyHiddenNavItems.has(item.value) || this.managerData.plan() !== 'library'),
   ));
   readonly extendedReportsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-reports-extended'));
   // Training Report and Assignments Report are core Starter-tier reports (see selectReportView's
