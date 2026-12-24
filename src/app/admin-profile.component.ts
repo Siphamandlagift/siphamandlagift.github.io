@@ -19396,6 +19396,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     if (panel === 'library' && !this.managerData.libraryManagementEnabled()) {
       return;
     }
+    if (panel === 'training-providers' && this.managerData.plan() === 'library') {
+      return;
+    }
     if (panel === 'library') {
       // Never rides along in bootstrap (see interlibraryLoanRequests' own comment) — refreshed
       // every time this panel is opened instead, since it's a relatively infrequent action.
@@ -19476,10 +19479,14 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // — Reports and LMS Settings stay visible but show a narrower menu inside themselves for a
   // restricted plan (see selectedReportView's/selectedSettingsSection's own menus). Library is
   // hidden the same way, but on libraryManagementEnabled — an independent add-on toggle, not a
-  // plan-gated feature (see requireLibraryManagement server-side).
+  // plan-gated feature (see requireLibraryManagement server-side). Training Providers is hidden
+  // only for the Library plan specifically (not the shared starter-equivalent GatedFeature set —
+  // a Starter company still gets it) since it's a training-management feature with no place in a
+  // library-only subscription.
   readonly navItems = computed(() => this.allNavItems.filter((item) =>
     (item.value !== 'succession' || isFeatureAllowedForPlan(this.managerData.plan(), 'admin-succession'))
-    && (item.value !== 'library' || this.managerData.libraryManagementEnabled()),
+    && (item.value !== 'library' || this.managerData.libraryManagementEnabled())
+    && (item.value !== 'training-providers' || this.managerData.plan() !== 'library'),
   ));
   readonly extendedReportsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-reports-extended'));
   readonly hrIntegrationSettingsAllowed = computed(() => isFeatureAllowedForPlan(this.managerData.plan(), 'admin-hr-integration'));
