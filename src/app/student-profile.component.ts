@@ -46,7 +46,7 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
   template: `
     <div
       class="profile-shell"
-      [class.profile-shell-dialog-open]="mentorshipDialogOpen() || externalTrainingRequestDialogOpen() || externalTrainingStatusDialogOpen() || kpiFullScreen()"
+      [class.profile-shell-dialog-open]="mentorshipDialogOpen() || externalTrainingRequestDialogOpen() || externalTrainingStatusDialogOpen() || kpiFullScreen() || !!viewingDigitalRepositoryItem()"
       [style.--brand-primary]="studentTheme().primary"
       [style.--brand-secondary]="studentTheme().secondary"
       [style.--brand-tint]="studentTheme().tint"
