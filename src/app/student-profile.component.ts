@@ -1716,6 +1716,7 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                   <span class="library-discovery-type-pill">{{ libraryResourceTypeLabel(resource.type) }}</span>
                 </div>
                 <p class="utility-card-copy">{{ resource.author }} &middot; {{ resource.language }}</p>
+                <p class="library-discovery-location" *ngIf="resource.type === 'book' && resource.location">Location: {{ resource.location }}</p>
                 <div class="library-discovery-card-footer">
                   <ng-container *ngIf="resource.type === 'book'; else libraryDiscoveryLinkAction">
                     <span
@@ -3792,6 +3793,13 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
 
     .library-discovery-card-footer {
       margin-top: 0.2rem;
+    }
+
+    .library-discovery-location {
+      margin: 0;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #475569;
     }
 
     .library-discovery-availability {

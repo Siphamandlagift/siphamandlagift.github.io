@@ -687,6 +687,14 @@ export type LibraryResourceRecord = {
   language: string;
   totalCopies: number | null;
   link: string | null;
+  // Where this item is physically shelved (e.g. "Main Library, Shelf B3") — only ever meaningful
+  // for a 'book' (electronic-resource/research-material have no physical location, same reasoning
+  // as totalCopies above; see normalizeLibraryResourceFields). The student catalog search shows
+  // this alongside the available-copies count so they know where to find it once it's checked out
+  // to them. Deliberately a single free-text field on the resource itself, not the separate,
+  // optional per-copy LibraryItemCopyRecord.location (that one is for finer multi-branch/city
+  // inventory tracking) — simpler, and always present the moment a resource is added.
+  location: string;
   // Cataloguing fields below — a simplified bibliographic set (ISBN/ISSN, publisher, publication
   // year, edition, classification/subject) inspired by standard library description, not a full
   // MARC21 implementation. All free text/optional: a research paper or internal resource may

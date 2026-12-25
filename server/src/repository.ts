@@ -4609,20 +4609,22 @@ export class LmsRepository {
   // list routes (see server.ts). normalizeLibraryResourceFields below is the one place that
   // decides which of totalCopies/link actually applies, by type — every write path (create,
   // update) routes through it so the two can never both end up populated or both null.
-  private normalizeLibraryResourceFields(input: LibraryResourceInput): { totalCopies: number | null; link: string | null } | null {
+  private normalizeLibraryResourceFields(input: LibraryResourceInput): { totalCopies: number | null; link: string | null; location: string } | null {
     if (input.type === 'book') {
       const totalCopies = Math.round(input.totalCopies ?? NaN);
-      if (!Number.isFinite(totalCopies) || totalCopies < 1) {
+      const location = (input.location ?? '').trim();
+      if (!Number.isFinite(totalCopies) || totalCopies < 1 || !location) {
         return null;
       }
-      return { totalCopies, link: null };
+      return { totalCopies, link: null, location };
     }
 
     const link = (input.link ?? '').trim();
     if (!link) {
       return null;
     }
-    return { totalCopies: null, link };
+    // Only a 'book' has a physical shelf location — see LibraryResourceRecord.location's own comment.
+    return { totalCopies: null, link, location: '' };
   }
 
   // A non-empty barcode has to be unique across this company's catalog — the whole point of

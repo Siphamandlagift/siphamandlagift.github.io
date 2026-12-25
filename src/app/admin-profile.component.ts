@@ -575,6 +575,7 @@ type LibraryResourceFormControls = {
   language: FormControl<string>;
   totalCopies: FormControl<number>;
   link: FormControl<string>;
+  location: FormControl<string>;
   isbn: FormControl<string>;
   publisher: FormControl<string>;
   publicationYear: FormControl<number | null>;
@@ -6801,6 +6802,7 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
                     <span>Author</span>
                     <span>Type</span>
                     <span>Language</span>
+                    <span>Location</span>
                     <span>Copies / Link</span>
                     <span>Actions</span>
                   </div>
@@ -6826,6 +6828,10 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Language</div>
                         <span>{{ resource.language }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Location</div>
+                        <span>{{ resource.type === 'book' ? (resource.location || '—') : '—' }}</span>
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Copies / Link</div>
@@ -8894,6 +8900,10 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
                 <label>
                   Total Copies
                   <input type="number" min="1" [formControl]="form.controls.totalCopies" />
+                </label>
+                <label>
+                  Location
+                  <input type="text" [formControl]="form.controls.location" placeholder="e.g. Main Library, Shelf B3" />
                 </label>
               } @else {
                 <label>
@@ -14291,7 +14301,7 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
     }
 
     .library-resource-row {
-      grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
     }
 
     .training-programme-linked-courses {
@@ -23731,6 +23741,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       language: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       totalCopies: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
       link: new FormControl('', { nonNullable: true }),
+      location: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       isbn: new FormControl('', { nonNullable: true }),
       publisher: new FormControl('', { nonNullable: true }),
       publicationYear: new FormControl<number | null>(null),
@@ -23747,12 +23758,15 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       if (type === 'book') {
         form.controls.totalCopies.setValidators([Validators.required, Validators.min(1)]);
         form.controls.link.clearValidators();
+        form.controls.location.setValidators([Validators.required]);
       } else {
         form.controls.totalCopies.clearValidators();
         form.controls.link.setValidators([Validators.required]);
+        form.controls.location.clearValidators();
       }
       form.controls.totalCopies.updateValueAndValidity({ emitEvent: false });
       form.controls.link.updateValueAndValidity({ emitEvent: false });
+      form.controls.location.updateValueAndValidity({ emitEvent: false });
     });
 
     return form;
@@ -23767,6 +23781,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       language: value.language,
       totalCopies: value.type === 'book' ? Number(value.totalCopies) : null,
       link: value.type === 'book' ? null : value.link.trim(),
+      location: value.type === 'book' ? value.location.trim() : '',
       isbn: value.isbn.trim(),
       publisher: value.publisher.trim(),
       publicationYear: value.publicationYear,
@@ -23779,7 +23794,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   openAddLibraryResourceForm() {
     this.addLibraryResourceForm.reset({
-      type: 'book', title: '', author: '', language: '', totalCopies: 1, link: '',
+      type: 'book', title: '', author: '', language: '', totalCopies: 1, link: '', location: '',
       isbn: '', publisher: '', publicationYear: null, edition: '', classification: '', barcode: '',
       shareableForInterlibraryLoan: false,
     });
@@ -23814,9 +23829,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   private getLibraryBulkUploadTemplateRows() {
     return [
-      ['Type', 'Title', 'Author', 'Language', 'Total Copies', 'Link', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode', 'Shareable For Interlibrary Loan'],
-      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', '3', '', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
-      ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', ''],
+      ['Type', 'Title', 'Author', 'Language', 'Total Copies', 'Link', 'Location', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode', 'Shareable For Interlibrary Loan'],
+      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', '3', '', 'Main Library, Shelf B3', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
+      ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', '', ''],
     ];
   }
 
@@ -24001,6 +24016,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
     let totalCopies: number | null = null;
     let link: string | null = null;
+    let location = '';
 
     if (type === 'book') {
       const rawTotalCopies = (record.get('totalcopies') ?? '').trim();
@@ -24008,6 +24024,11 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
       if (!rawTotalCopies || !Number.isInteger(totalCopies) || totalCopies < 1) {
         return { lineNumber, message: 'Total Copies is required for a book and must be a whole number of 1 or more.' };
+      }
+
+      location = (record.get('location') ?? '').trim();
+      if (!location) {
+        return { lineNumber, message: 'Location is required for a book.' };
       }
     } else {
       link = (record.get('link') ?? '').trim();
@@ -24037,6 +24058,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       language,
       totalCopies,
       link,
+      location,
       isbn: (record.get('isbnissn') ?? '').trim(),
       publisher: (record.get('publisher') ?? '').trim(),
       publicationYear,
@@ -24055,6 +24077,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       language: resource.language,
       totalCopies: resource.totalCopies ?? 1,
       link: resource.link ?? '',
+      location: resource.location ?? '',
       isbn: resource.isbn,
       publisher: resource.publisher,
       publicationYear: resource.publicationYear,

@@ -552,6 +552,9 @@ export type LibraryResourceRecord = {
   language: string;
   totalCopies: number | null;
   link: string | null;
+  // Where this item is physically shelved (e.g. "Main Library, Shelf B3") — only ever set for a
+  // 'book'; shown to students alongside the available-copies count on the catalog search card.
+  location: string;
   // Cataloguing fields — a simplified bibliographic set (ISBN/ISSN, publisher, publication year,
   // edition, classification/subject), all free text/optional. isbn doubles as ISSN.
   isbn: string;
