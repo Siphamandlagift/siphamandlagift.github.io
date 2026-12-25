@@ -1619,7 +1619,8 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                   class="library-discovery-search"
                   placeholder="Search by title, author or topic…"
                   [value]="libraryDiscoverySearchQuery()"
-                  (input)="onLibraryDiscoverySearchInput($event)" />
+                  (input)="onLibraryDiscoverySearchInput($event)"
+                  (keyup.enter)="searchLibraryResources()" />
                 <select class="library-discovery-filter" [value]="libraryDiscoveryTypeFilter()" (change)="onLibraryDiscoveryTypeFilterChange($event)">
                   <option value="all">All types</option>
                   <option value="book">Books</option>
@@ -1636,10 +1637,12 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                   list="student-library-location-options"
                   placeholder="Select or search a city…"
                   [value]="libraryDiscoveryLocationQuery()"
-                  (input)="onLibraryDiscoveryLocationQueryInput($event)" />
+                  (input)="onLibraryDiscoveryLocationQueryInput($event)"
+                  (keyup.enter)="searchLibraryResources()" />
                 <datalist id="student-library-location-options">
                   <option *ngFor="let city of libraryLocationOptions" [value]="city"></option>
                 </datalist>
+                <button type="button" class="library-discovery-search-btn" (click)="searchLibraryResources()">Search</button>
               </div>
 
               <ng-container *ngIf="recommendedLibraryResources().length">
@@ -1657,7 +1660,11 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                 <ng-container *ngFor="let resource of filteredLibraryResources()">
                   <ng-container *ngTemplateOutlet="libraryCatalogCard; context: { $implicit: resource }"></ng-container>
                 </ng-container>
-                <article class="utility-card" *ngIf="!filteredLibraryResources().length">
+                <article class="utility-card" *ngIf="!libraryHasSearchedResources()">
+                  <div class="utility-card-title">Search the library catalog</div>
+                  <p class="utility-card-copy">Type a search term or set the filters above, then click Search to see results.</p>
+                </article>
+                <article class="utility-card" *ngIf="libraryHasSearchedResources() && !filteredLibraryResources().length">
                   <div class="utility-card-title">No resources found</div>
                   <p class="utility-card-copy">Try a different search term, or clear the type/language/location filters.</p>
                 </article>
@@ -1706,10 +1713,10 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                 <div class="library-discovery-card-footer">
                   <ng-container *ngIf="resource.type === 'book'; else libraryDiscoveryLinkAction">
                     <span
-                      *ngIf="libraryDiscoveryLocationQuery().trim(); else libraryDiscoveryGlobalAvailability"
+                      *ngIf="libraryCommittedLocationQuery().trim(); else libraryDiscoveryGlobalAvailability"
                       class="library-discovery-availability"
-                      [class.library-discovery-availability-none]="libraryResourceAvailableCopiesAtLocation(resource, libraryDiscoveryLocationQuery()) <= 0">
-                      {{ libraryResourceAvailableCopiesAtLocation(resource, libraryDiscoveryLocationQuery()) > 0 ? (libraryResourceAvailableCopiesAtLocation(resource, libraryDiscoveryLocationQuery()) + ' available in ' + libraryDiscoveryLocationQuery()) : ('Not available in ' + libraryDiscoveryLocationQuery()) }}
+                      [class.library-discovery-availability-none]="libraryResourceAvailableCopiesAtLocation(resource, libraryCommittedLocationQuery()) <= 0">
+                      {{ libraryResourceAvailableCopiesAtLocation(resource, libraryCommittedLocationQuery()) > 0 ? (libraryResourceAvailableCopiesAtLocation(resource, libraryCommittedLocationQuery()) + ' available in ' + libraryCommittedLocationQuery()) : ('Not available in ' + libraryCommittedLocationQuery()) }}
                     </span>
                     <ng-template #libraryDiscoveryGlobalAvailability>
                       <span class="library-discovery-availability" [class.library-discovery-availability-none]="libraryResourceAvailableCopies(resource) <= 0">
@@ -3686,6 +3693,23 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
       border-radius: 8px;
       font: inherit;
       color: #0f172a;
+    }
+
+    .library-discovery-search-btn {
+      padding: 0.6rem 1.1rem;
+      border: 1px solid var(--brand-primary);
+      border-radius: 8px;
+      background: var(--brand-primary);
+      color: #fff;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .library-discovery-search-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
     }
 
     .library-discovery-results {
@@ -5683,12 +5707,16 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     void this.studentData.updateLibraryInterests(next);
   }
 
-  private libraryQueryTokens(): string[] {
-    return this.libraryDiscoverySearchQuery()
+  private tokenizeLibraryQuery(text: string): string[] {
+    return text
       .trim()
       .toLowerCase()
       .split(/[^a-z0-9]+/)
       .filter((token) => token.length > 0);
+  }
+
+  private libraryQueryTokens(): string[] {
+    return this.tokenizeLibraryQuery(this.libraryDiscoverySearchQuery());
   }
 
   // Standard edit-distance DP — how many single-character edits turn `a` into `b`. Used to tell
@@ -5792,11 +5820,42 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     return textScore + (matchesInterest ? 5 : 0);
   }
 
+  // The catalog grid below stays hidden until the student explicitly runs a search (see
+  // searchLibraryResources) — the search box and type/language/location filters only take effect
+  // once that happens, rather than live-filtering on every keystroke/selection, so nothing shows
+  // (or changes) until the student has actually decided what they're looking for.
+  private readonly libraryCommittedSearch = signal<{
+    query: string;
+    type: 'all' | LibraryResourceType;
+    language: string;
+    location: string;
+  } | null>(null);
+  readonly libraryHasSearchedResources = computed(() => this.libraryCommittedSearch() !== null);
+  // The per-card availability text (see libraryCatalogCard's template) must reflect the location
+  // actually committed by the last search, not whatever the student has since typed into the
+  // location box but not yet searched — otherwise a card filtered for "Cape Town" could end up
+  // labelled "Not available in Durban" the moment the student starts typing a new city.
+  readonly libraryCommittedLocationQuery = computed(() => this.libraryCommittedSearch()?.location ?? '');
+
+  searchLibraryResources() {
+    this.libraryCommittedSearch.set({
+      query: this.libraryDiscoverySearchQuery(),
+      type: this.libraryDiscoveryTypeFilter(),
+      language: this.libraryDiscoveryLanguageFilter(),
+      location: this.libraryDiscoveryLocationQuery(),
+    });
+  }
+
   readonly filteredLibraryResources = computed(() => {
-    const typeFilter = this.libraryDiscoveryTypeFilter();
-    const languageFilter = this.libraryDiscoveryLanguageFilter();
-    const locationQuery = this.libraryDiscoveryLocationQuery().trim().toLowerCase();
-    const queryTokens = this.libraryQueryTokens();
+    const committed = this.libraryCommittedSearch();
+    if (!committed) {
+      return [];
+    }
+
+    const typeFilter = committed.type;
+    const languageFilter = committed.language;
+    const locationQuery = committed.location.trim().toLowerCase();
+    const queryTokens = this.tokenizeLibraryQuery(committed.query);
     const interests = this.selectedLibraryInterests();
 
     const candidates = this.managerData.libraryResources().filter((resource) => {
@@ -5860,11 +5919,14 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .map((entry) => entry.item);
   });
 
-  // Shown only when the student has picked interests AND isn't actively searching — keeps this
-  // row purely a proactive suggestion surface, not a second copy of live search results.
+  // Shown only when the student has picked interests AND hasn't run a text search — keeps this
+  // row purely a proactive suggestion surface, not a second copy of search results. Keyed off the
+  // committed search (see searchLibraryResources), not the live search box, since typing alone no
+  // longer changes what's displayed below it.
   readonly recommendedLibraryResources = computed(() => {
     const interests = this.selectedLibraryInterests();
-    if (!interests.length || this.libraryQueryTokens().length > 0) {
+    const committedQuery = this.libraryCommittedSearch()?.query ?? '';
+    if (!interests.length || this.tokenizeLibraryQuery(committedQuery).length > 0) {
       return [];
     }
 
