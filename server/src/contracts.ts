@@ -737,6 +737,34 @@ export type LibraryDigitalRepositoryItemRecord = {
 
 export type LibraryDigitalRepositoryItemInput = Omit<LibraryDigitalRepositoryItemRecord, 'id' | 'uploadedOn'>;
 
+// A library-wide broadcast banner (not a per-student StudentNotificationRecord) — an admin posts a
+// short note (e.g. "Library closed for stock take on the 14th") and every student sees it on their
+// Dashboard until the admin deletes it. No read/unread or expiry state, same "admin adds it, admin
+// removes it when it's no longer relevant" convention as libraryResources/libraryDigitalRepositoryItems.
+export type LibraryAnnouncementRecord = {
+  id: string;
+  title: string;
+  message: string;
+  createdOn: string;
+};
+
+export type LibraryAnnouncementInput = Omit<LibraryAnnouncementRecord, 'id' | 'createdOn'>;
+
+// A library-authored calendar entry (e.g. "Author talk", "Library closed") merged into every
+// student's own calendar (see StudentCalendarEvent's 'library' kind) alongside their course/
+// assignment events and the built-in South African public holidays — same flat, admin-owned,
+// everyone-sees-the-same-list convention as LibraryAnnouncementRecord above. date is a bare
+// "YYYY-MM-DD" (no time component), same convention as LibraryCheckoutRecord.dueDate.
+export type LibraryCalendarEventRecord = {
+  id: string;
+  title: string;
+  date: string;
+  description: string;
+  createdOn: string;
+};
+
+export type LibraryCalendarEventInput = Omit<LibraryCalendarEventRecord, 'id' | 'createdOn'>;
+
 export type LibraryHelpReplyRecord = {
   id: string;
   sender: string;
@@ -1477,6 +1505,8 @@ export type LmsDataStore = {
   libraryStockTakes: LibraryStockTakeRecord[];
   libraryStockTakeEntries: LibraryStockTakeEntryRecord[];
   libraryDigitalRepositoryItems: LibraryDigitalRepositoryItemRecord[];
+  libraryAnnouncements: LibraryAnnouncementRecord[];
+  libraryCalendarEvents: LibraryCalendarEventRecord[];
   libraryHelpTickets: LibraryHelpTicketRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
@@ -1518,6 +1548,12 @@ export type LmsBootstrapResponse = {
   // to something hosted elsewhere, unlike LibraryResourceRecord.link) — readable by every role,
   // same reasoning as libraryResources above. Added by an admin; no separate publish/draft step.
   libraryDigitalRepositoryItems?: LibraryDigitalRepositoryItemRecord[];
+  // A library-wide broadcast banner — readable by every role, same as libraryResources above, so
+  // every student's Dashboard can show it (see LibraryAnnouncementRecord's own comment).
+  libraryAnnouncements?: LibraryAnnouncementRecord[];
+  // Merged into every student's own calendar (see StudentCalendarEvent's 'library' kind
+  // client-side) alongside course/assignment events and the built-in SA public holidays.
+  libraryCalendarEvents?: LibraryCalendarEventRecord[];
   // Scoped per caller like successionRoles above — an admin/manager sees every student's
   // conversation (a shared help-desk queue, not line-management-restricted), a student sees only
   // their own (see getBootstrap).

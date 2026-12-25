@@ -770,6 +770,25 @@ export type LibraryDigitalRepositoryItemRecord = {
 
 export type LibraryDigitalRepositoryItemInput = Omit<LibraryDigitalRepositoryItemRecord, 'id' | 'uploadedOn'>;
 
+export type LibraryAnnouncementRecord = {
+  id: string;
+  title: string;
+  message: string;
+  createdOn: string;
+};
+
+export type LibraryAnnouncementInput = Omit<LibraryAnnouncementRecord, 'id' | 'createdOn'>;
+
+export type LibraryCalendarEventRecord = {
+  id: string;
+  title: string;
+  date: string;
+  description: string;
+  createdOn: string;
+};
+
+export type LibraryCalendarEventInput = Omit<LibraryCalendarEventRecord, 'id' | 'createdOn'>;
+
 export type LibraryHelpReplyRecord = {
   id: string;
   sender: string;
@@ -1097,6 +1116,11 @@ export class TrainingManagerDataService {
   // libraryAvailableCopies above, since this backs the student-facing Digital Repository display
   // too, not just the admin's own management UI.
   private readonly libraryDigitalRepositoryItemsSignal = signal<LibraryDigitalRepositoryItemRecord[]>([]);
+  // A library-wide broadcast banner and calendar events — readable by every role, same as
+  // libraryDigitalRepositoryItems above (see LibraryAnnouncementRecord/LibraryCalendarEventRecord's
+  // own comments server-side).
+  private readonly libraryAnnouncementsSignal = signal<LibraryAnnouncementRecord[]>([]);
+  private readonly libraryCalendarEventsSignal = signal<LibraryCalendarEventRecord[]>([]);
   // The library chat widget's escalations — a shared, company-wide queue for admin/manager (see
   // getBootstrap server-side), filtered to just the caller's own conversation for a student.
   private readonly libraryHelpTicketsSignal = signal<LibraryHelpTicketRecord[]>([]);
@@ -1349,6 +1373,8 @@ export class TrainingManagerDataService {
   readonly libraryStockTakes = this.libraryStockTakesSignal.asReadonly();
   readonly libraryStockTakeEntries = this.libraryStockTakeEntriesSignal.asReadonly();
   readonly libraryDigitalRepositoryItems = this.libraryDigitalRepositoryItemsSignal.asReadonly();
+  readonly libraryAnnouncements = this.libraryAnnouncementsSignal.asReadonly();
+  readonly libraryCalendarEvents = this.libraryCalendarEventsSignal.asReadonly();
   readonly libraryHelpTickets = this.libraryHelpTicketsSignal.asReadonly();
   // Case/whitespace-insensitive match: a manager's login email (session-derived) and their
   // directory email (used as approvingManagerEmail on requests) are meant to be the same value,
@@ -1851,6 +1877,8 @@ export class TrainingManagerDataService {
         this.libraryStockTakesSignal.set(bootstrap.libraryStockTakes ?? []);
         this.libraryStockTakeEntriesSignal.set(bootstrap.libraryStockTakeEntries ?? []);
         this.libraryDigitalRepositoryItemsSignal.set(bootstrap.libraryDigitalRepositoryItems ?? []);
+        this.libraryAnnouncementsSignal.set(bootstrap.libraryAnnouncements ?? []);
+        this.libraryCalendarEventsSignal.set(bootstrap.libraryCalendarEvents ?? []);
         this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
@@ -4088,6 +4116,8 @@ export class TrainingManagerDataService {
           this.libraryStockTakesSignal.set(bootstrap.libraryStockTakes ?? []);
           this.libraryStockTakeEntriesSignal.set(bootstrap.libraryStockTakeEntries ?? []);
           this.libraryDigitalRepositoryItemsSignal.set(bootstrap.libraryDigitalRepositoryItems ?? []);
+          this.libraryAnnouncementsSignal.set(bootstrap.libraryAnnouncements ?? []);
+          this.libraryCalendarEventsSignal.set(bootstrap.libraryCalendarEvents ?? []);
           this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
@@ -4692,6 +4722,42 @@ export class TrainingManagerDataService {
   deleteLibraryDigitalRepositoryItem(itemId: string): Observable<void> {
     return this.backend.deleteLibraryDigitalRepositoryItem(itemId).pipe(
       tap(() => this.libraryDigitalRepositoryItemsSignal.update((items) => items.filter((entry) => entry.id !== itemId))),
+    );
+  }
+
+  createLibraryAnnouncement(input: LibraryAnnouncementInput): Observable<LibraryAnnouncementRecord> {
+    return this.backend.createLibraryAnnouncement(input).pipe(
+      tap((announcement) => this.libraryAnnouncementsSignal.update((items) => [...items, announcement])),
+    );
+  }
+
+  updateLibraryAnnouncement(announcementId: string, input: LibraryAnnouncementInput): Observable<LibraryAnnouncementRecord> {
+    return this.backend.updateLibraryAnnouncement(announcementId, input).pipe(
+      tap((announcement) => this.libraryAnnouncementsSignal.update((items) => items.map((entry) => (entry.id === announcement.id ? announcement : entry)))),
+    );
+  }
+
+  deleteLibraryAnnouncement(announcementId: string): Observable<void> {
+    return this.backend.deleteLibraryAnnouncement(announcementId).pipe(
+      tap(() => this.libraryAnnouncementsSignal.update((items) => items.filter((entry) => entry.id !== announcementId))),
+    );
+  }
+
+  createLibraryCalendarEvent(input: LibraryCalendarEventInput): Observable<LibraryCalendarEventRecord> {
+    return this.backend.createLibraryCalendarEvent(input).pipe(
+      tap((event) => this.libraryCalendarEventsSignal.update((items) => [...items, event])),
+    );
+  }
+
+  updateLibraryCalendarEvent(eventId: string, input: LibraryCalendarEventInput): Observable<LibraryCalendarEventRecord> {
+    return this.backend.updateLibraryCalendarEvent(eventId, input).pipe(
+      tap((event) => this.libraryCalendarEventsSignal.update((items) => items.map((entry) => (entry.id === event.id ? event : entry)))),
+    );
+  }
+
+  deleteLibraryCalendarEvent(eventId: string): Observable<void> {
+    return this.backend.deleteLibraryCalendarEvent(eventId).pipe(
+      tap(() => this.libraryCalendarEventsSignal.update((items) => items.filter((entry) => entry.id !== eventId))),
     );
   }
 

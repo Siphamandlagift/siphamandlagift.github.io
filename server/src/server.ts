@@ -1364,6 +1364,17 @@ const libraryDigitalRepositoryItemInputSchema = z.object({
   fileType: z.string(),
 });
 
+const libraryAnnouncementInputSchema = z.object({
+  title: z.string().min(1),
+  message: z.string().min(1),
+});
+
+const libraryCalendarEventInputSchema = z.object({
+  title: z.string().min(1),
+  date: z.string().min(1),
+  description: z.string(),
+});
+
 const libraryHelpTicketCreateSchema = z.object({
   subject: z.string(),
   body: z.string().min(1),
@@ -5288,6 +5299,94 @@ app.delete('/api/library/digital-repository/:itemId', requireAdministrator, requ
     const deleted = await repository.deleteLibraryDigitalRepositoryItem(request.params['itemId'] as string);
     if (!deleted) {
       response.status(404).json({ message: 'Digital repository item not found.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/announcements', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryAnnouncementInputSchema.parse(request.body);
+    const announcement = await repository.createLibraryAnnouncement(body);
+    if (!announcement) {
+      response.status(400).json({ message: 'A title and a message are required.' });
+      return;
+    }
+    response.status(201).json(announcement);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/announcements/:announcementId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryAnnouncementInputSchema.parse(request.body);
+    const announcement = await repository.updateLibraryAnnouncement(request.params['announcementId'] as string, body);
+    if (!announcement) {
+      response.status(404).json({ message: 'Notice not found, or the title/message fields were incomplete.' });
+      return;
+    }
+    response.json(announcement);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/announcements/:announcementId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLibraryAnnouncement(request.params['announcementId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Notice not found.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/calendar-events', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryCalendarEventInputSchema.parse(request.body);
+    const event = await repository.createLibraryCalendarEvent(body);
+    if (!event) {
+      response.status(400).json({ message: 'A title and a date are required.' });
+      return;
+    }
+    response.status(201).json(event);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/calendar-events/:eventId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryCalendarEventInputSchema.parse(request.body);
+    const event = await repository.updateLibraryCalendarEvent(request.params['eventId'] as string, body);
+    if (!event) {
+      response.status(404).json({ message: 'Calendar event not found, or the title/date fields were incomplete.' });
+      return;
+    }
+    response.json(event);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/calendar-events/:eventId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const deleted = await repository.deleteLibraryCalendarEvent(request.params['eventId'] as string);
+    if (!deleted) {
+      response.status(404).json({ message: 'Calendar event not found.' });
       return;
     }
     response.status(204).end();

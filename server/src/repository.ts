@@ -108,6 +108,10 @@ import {
   LibraryStockTakeEntryResult,
   LibraryDigitalRepositoryItemInput,
   LibraryDigitalRepositoryItemRecord,
+  LibraryAnnouncementInput,
+  LibraryAnnouncementRecord,
+  LibraryCalendarEventInput,
+  LibraryCalendarEventRecord,
   LibraryHelpTicketInput,
   LibraryHelpTicketRecord,
 } from './contracts.js';
@@ -160,6 +164,8 @@ export const firestoreCollectionNames = [
   'libraryStockTakes',
   'libraryStockTakeEntries',
   'libraryDigitalRepositoryItems',
+  'libraryAnnouncements',
+  'libraryCalendarEvents',
   'libraryHelpTickets',
 ] as const satisfies readonly FirestoreCollectionName[];
 
@@ -1488,6 +1494,8 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryStockTakes: data.libraryStockTakes ?? defaults.libraryStockTakes,
     libraryStockTakeEntries: data.libraryStockTakeEntries ?? defaults.libraryStockTakeEntries,
     libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems ?? defaults.libraryDigitalRepositoryItems,
+    libraryAnnouncements: data.libraryAnnouncements ?? defaults.libraryAnnouncements,
+    libraryCalendarEvents: data.libraryCalendarEvents ?? defaults.libraryCalendarEvents,
     libraryHelpTickets: data.libraryHelpTickets ?? defaults.libraryHelpTickets,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
@@ -1731,6 +1739,10 @@ export class LmsRepository {
         libraryResources: data.libraryResources,
         libraryAvailableCopies,
         libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems,
+        // Both readable by every role, same as libraryResources above (see LmsBootstrapResponse's
+        // own comments on each).
+        libraryAnnouncements: data.libraryAnnouncements,
+        libraryCalendarEvents: data.libraryCalendarEvents,
         // A shared help-desk queue, not line-management-restricted — both admin and manager see
         // every student's escalated chat, same reasoning as libraryResources above.
         libraryHelpTickets: data.libraryHelpTickets,
@@ -1820,6 +1832,10 @@ export class LmsRepository {
       libraryResources: data.libraryResources,
       libraryAvailableCopies,
       libraryDigitalRepositoryItems: data.libraryDigitalRepositoryItems,
+      // The library's broadcast banner and calendar events — readable by every role, same as
+      // libraryResources above (see LmsBootstrapResponse's own comments on each).
+      libraryAnnouncements: data.libraryAnnouncements,
+      libraryCalendarEvents: data.libraryCalendarEvents,
       // Readable by every role, same as libraryResources above (see LibraryItemCopyRecord's own
       // comment on LmsBootstrapResponse: "a copy's location/condition isn't a student-privacy
       // concern") — this is what powers the student discovery screen's own location filter.
@@ -5705,6 +5721,112 @@ export class LmsRepository {
     return true;
   }
 
+  async createLibraryAnnouncement(input: LibraryAnnouncementInput) {
+    const title = input.title.trim();
+    const message = input.message.trim();
+    if (!title || !message) {
+      return null;
+    }
+
+    const data = await this.read();
+    const announcement: LibraryAnnouncementRecord = {
+      id: `library-announcement-${Date.now()}`,
+      title,
+      message,
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryAnnouncements.push(announcement);
+    await this.write(data);
+    return announcement;
+  }
+
+  async updateLibraryAnnouncement(announcementId: string, input: LibraryAnnouncementInput) {
+    const title = input.title.trim();
+    const message = input.message.trim();
+    if (!title || !message) {
+      return null;
+    }
+
+    const data = await this.read();
+    const index = data.libraryAnnouncements.findIndex((entry) => entry.id === announcementId);
+    if (index === -1) {
+      return null;
+    }
+
+    const updated: LibraryAnnouncementRecord = { ...data.libraryAnnouncements[index], title, message };
+    data.libraryAnnouncements[index] = updated;
+    await this.write(data);
+    return updated;
+  }
+
+  async deleteLibraryAnnouncement(announcementId: string) {
+    const data = await this.read();
+    if (!data.libraryAnnouncements.some((entry) => entry.id === announcementId)) {
+      return false;
+    }
+
+    data.libraryAnnouncements = data.libraryAnnouncements.filter((entry) => entry.id !== announcementId);
+    await this.write(data);
+    return true;
+  }
+
+  async createLibraryCalendarEvent(input: LibraryCalendarEventInput) {
+    const title = input.title.trim();
+    const date = input.date.trim();
+    if (!title || !date) {
+      return null;
+    }
+
+    const data = await this.read();
+    const event: LibraryCalendarEventRecord = {
+      id: `library-calendar-event-${Date.now()}`,
+      title,
+      date,
+      description: input.description.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryCalendarEvents.push(event);
+    await this.write(data);
+    return event;
+  }
+
+  async updateLibraryCalendarEvent(eventId: string, input: LibraryCalendarEventInput) {
+    const title = input.title.trim();
+    const date = input.date.trim();
+    if (!title || !date) {
+      return null;
+    }
+
+    const data = await this.read();
+    const index = data.libraryCalendarEvents.findIndex((entry) => entry.id === eventId);
+    if (index === -1) {
+      return null;
+    }
+
+    const updated: LibraryCalendarEventRecord = {
+      ...data.libraryCalendarEvents[index],
+      title,
+      date,
+      description: input.description.trim(),
+    };
+    data.libraryCalendarEvents[index] = updated;
+    await this.write(data);
+    return updated;
+  }
+
+  async deleteLibraryCalendarEvent(eventId: string) {
+    const data = await this.read();
+    if (!data.libraryCalendarEvents.some((entry) => entry.id === eventId)) {
+      return false;
+    }
+
+    data.libraryCalendarEvents = data.libraryCalendarEvents.filter((entry) => entry.id !== eventId);
+    await this.write(data);
+    return true;
+  }
+
   async createLibraryHelpTicket(studentId: string, studentName: string, input: LibraryHelpTicketInput) {
     const body = input.body.trim();
     if (!body) {
@@ -5916,6 +6038,8 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryStockTakes,
       libraryStockTakeEntries,
       libraryDigitalRepositoryItems,
+      libraryAnnouncements,
+      libraryCalendarEvents,
       libraryHelpTickets,
     ] = await Promise.all([
       this.storeDocument.get(),
@@ -5949,6 +6073,8 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryStockTakes'),
       this.readCollection('libraryStockTakeEntries'),
       this.readCollection('libraryDigitalRepositoryItems'),
+      this.readCollection('libraryAnnouncements'),
+      this.readCollection('libraryCalendarEvents'),
       this.readCollection('libraryHelpTickets'),
     ]);
 
@@ -5983,6 +6109,8 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryStockTakes,
       libraryStockTakeEntries,
       libraryDigitalRepositoryItems,
+      libraryAnnouncements,
+      libraryCalendarEvents,
       libraryHelpTickets,
     ].some((records) => records.length > 0);
 
@@ -6029,6 +6157,8 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryStockTakes,
       libraryStockTakeEntries,
       libraryDigitalRepositoryItems,
+      libraryAnnouncements,
+      libraryCalendarEvents,
       libraryHelpTickets,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,

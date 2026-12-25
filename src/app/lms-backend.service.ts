@@ -66,6 +66,10 @@ import type {
   LibraryStockTakeEntryRecord,
   LibraryDigitalRepositoryItemInput,
   LibraryDigitalRepositoryItemRecord,
+  LibraryAnnouncementInput,
+  LibraryAnnouncementRecord,
+  LibraryCalendarEventInput,
+  LibraryCalendarEventRecord,
   LibraryHelpTicketInput,
   LibraryHelpTicketRecord,
 } from './training-manager-data.service';
@@ -140,6 +144,10 @@ export type LmsBootstrapResponse = {
   // every role, same as libraryResources above — backs the student-facing display, not just the
   // admin's own management UI.
   libraryDigitalRepositoryItems?: LibraryDigitalRepositoryItemRecord[];
+  // A library-wide broadcast banner and calendar events — readable by every role, same as
+  // libraryResources above (see getBootstrap server-side).
+  libraryAnnouncements?: LibraryAnnouncementRecord[];
+  libraryCalendarEvents?: LibraryCalendarEventRecord[];
   // Scoped per caller (see getBootstrap server-side) — admin/manager get every student's
   // escalated chat (a shared help-desk queue), a student gets only their own.
   libraryHelpTickets?: LibraryHelpTicketRecord[];
@@ -964,6 +972,30 @@ export class LmsBackendService {
 
   updateLibraryDigitalRepositoryItem(itemId: string, input: LibraryDigitalRepositoryItemInput): Observable<LibraryDigitalRepositoryItemRecord> {
     return this.http.put<LibraryDigitalRepositoryItemRecord>(`${this.config.baseUrl}/library/digital-repository/${itemId}`, input);
+  }
+
+  createLibraryAnnouncement(input: LibraryAnnouncementInput): Observable<LibraryAnnouncementRecord> {
+    return this.http.post<LibraryAnnouncementRecord>(`${this.config.baseUrl}/library/announcements`, input);
+  }
+
+  updateLibraryAnnouncement(announcementId: string, input: LibraryAnnouncementInput): Observable<LibraryAnnouncementRecord> {
+    return this.http.put<LibraryAnnouncementRecord>(`${this.config.baseUrl}/library/announcements/${announcementId}`, input);
+  }
+
+  deleteLibraryAnnouncement(announcementId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/announcements/${announcementId}`);
+  }
+
+  createLibraryCalendarEvent(input: LibraryCalendarEventInput): Observable<LibraryCalendarEventRecord> {
+    return this.http.post<LibraryCalendarEventRecord>(`${this.config.baseUrl}/library/calendar-events`, input);
+  }
+
+  updateLibraryCalendarEvent(eventId: string, input: LibraryCalendarEventInput): Observable<LibraryCalendarEventRecord> {
+    return this.http.put<LibraryCalendarEventRecord>(`${this.config.baseUrl}/library/calendar-events/${eventId}`, input);
+  }
+
+  deleteLibraryCalendarEvent(eventId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/calendar-events/${eventId}`);
   }
 
   deleteLibraryDigitalRepositoryItem(itemId: string): Observable<void> {

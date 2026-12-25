@@ -69,6 +69,8 @@ import {
   LibraryStockTakeEntryResult,
   LibraryDigitalRepositoryItemInput,
   LibraryDigitalRepositoryItemRecord,
+  LibraryAnnouncementRecord,
+  LibraryCalendarEventRecord,
   LibraryHelpTicketRecord,
   TrainingQuestionType,
   VideoCheckpoint,
@@ -1755,6 +1757,107 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
                   </article>
                 }
               </div>
+
+              @if (libraryOnlyPlan()) {
+                <div class="section-heading-block admin-dashboard-heading">
+                  <p class="eyebrow">Notifications</p>
+                  <h2>Post a notice or add a calendar event for students</h2>
+                </div>
+
+                <div class="admin-snapshot-grid">
+                  <article class="admin-section-card">
+                    <div class="admin-section-card-header">
+                      <div class="admin-section-card-heading">
+                        <span class="admin-section-card-icon" aria-hidden="true">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <path d="M3 11l18-5v12L3 14v-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                            <path d="M7 15v4a2 2 0 0 0 2 2h1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                          </svg>
+                        </span>
+                        <h2>Library notices</h2>
+                      </div>
+                      <span>{{ managerData.libraryAnnouncements().length }} posted</span>
+                    </div>
+
+                    <div class="admin-inline-form">
+                      <label>
+                        Title
+                        <input type="text" [formControl]="libraryAnnouncementTitleControl" placeholder="e.g. Library closed for stock take" (keyup.enter)="postLibraryAnnouncement()" />
+                      </label>
+                      <label>
+                        Message
+                        <textarea rows="2" [formControl]="libraryAnnouncementMessageControl" placeholder="Tell students what they need to know"></textarea>
+                      </label>
+                      @if (libraryAnnouncementError(); as message) {
+                        <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                      }
+                      <button type="button" class="admin-primary-btn" [disabled]="libraryAnnouncementSaving()" (click)="postLibraryAnnouncement()">Post notice</button>
+                    </div>
+
+                    <div class="admin-notice-list">
+                      @for (notice of managerData.libraryAnnouncements(); track notice.id) {
+                        <div class="admin-notice-row">
+                          <div class="admin-notice-copy">
+                            <strong>{{ notice.title }}</strong>
+                            <p>{{ notice.message }}</p>
+                          </div>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryAnnouncement(notice)">Delete</button>
+                        </div>
+                      } @empty {
+                        <p class="admin-field-hint">No notices posted yet.</p>
+                      }
+                    </div>
+                  </article>
+
+                  <article class="admin-section-card">
+                    <div class="admin-section-card-header">
+                      <div class="admin-section-card-heading">
+                        <span class="admin-section-card-icon" aria-hidden="true">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                            <rect x="4" y="5.5" width="16" height="14" rx="2" stroke="currentColor" stroke-width="1.8"/>
+                            <path d="M4 9.5h16M8 3.5v3M16 3.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                          </svg>
+                        </span>
+                        <h2>Calendar events</h2>
+                      </div>
+                      <span>{{ managerData.libraryCalendarEvents().length }} added</span>
+                    </div>
+
+                    <div class="admin-inline-form">
+                      <label>
+                        Title
+                        <input type="text" [formControl]="libraryCalendarEventTitleControl" placeholder="e.g. Author talk" (keyup.enter)="saveLibraryCalendarEvent()" />
+                      </label>
+                      <label>
+                        Date
+                        <input type="date" [formControl]="libraryCalendarEventDateControl" (keyup.enter)="saveLibraryCalendarEvent()" />
+                      </label>
+                      <label>
+                        Description (optional)
+                        <input type="text" [formControl]="libraryCalendarEventDescriptionControl" placeholder="Details students should know" (keyup.enter)="saveLibraryCalendarEvent()" />
+                      </label>
+                      @if (libraryCalendarEventError(); as message) {
+                        <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                      }
+                      <button type="button" class="admin-primary-btn" [disabled]="libraryCalendarEventSaving()" (click)="saveLibraryCalendarEvent()">Add event</button>
+                    </div>
+
+                    <div class="admin-notice-list">
+                      @for (event of librarySortedCalendarEvents(); track event.id) {
+                        <div class="admin-notice-row">
+                          <div class="admin-notice-copy">
+                            <strong>{{ event.title }}</strong>
+                            <p>{{ event.date }}{{ event.description ? ' — ' + event.description : '' }}</p>
+                          </div>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryCalendarEvent(event)">Delete</button>
+                        </div>
+                      } @empty {
+                        <p class="admin-field-hint">No calendar events added yet.</p>
+                      }
+                    </div>
+                  </article>
+                </div>
+              }
             </section>
           }
 
@@ -12827,6 +12930,80 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
 
     .admin-progress-fill-alt {
       background: linear-gradient(90deg, var(--admin-secondary), var(--admin-primary));
+    }
+
+    .admin-inline-form {
+      display: grid;
+      gap: 0.65rem;
+      margin-bottom: 1rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    .admin-inline-form label {
+      display: grid;
+      gap: 0.35rem;
+      color: #173446;
+      font-size: 0.84rem;
+      font-weight: 700;
+    }
+
+    .admin-inline-form input,
+    .admin-inline-form textarea {
+      width: 100%;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 10px;
+      background: #fff;
+      color: #173446;
+      box-sizing: border-box;
+      outline: none;
+      font: inherit;
+      resize: vertical;
+    }
+
+    .admin-inline-form input:focus,
+    .admin-inline-form textarea:focus {
+      border-color: var(--admin-secondary);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
+    }
+
+    .admin-inline-form .admin-primary-btn {
+      justify-self: start;
+    }
+
+    .admin-notice-list {
+      display: grid;
+      gap: 0.6rem;
+    }
+
+    .admin-notice-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.65rem 0.8rem;
+      border-radius: 10px;
+      background: #f8fbff;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+    }
+
+    .admin-notice-copy {
+      display: grid;
+      gap: 0.2rem;
+      min-width: 0;
+      color: #173446;
+    }
+
+    .admin-notice-copy strong {
+      font-size: 0.88rem;
+    }
+
+    .admin-notice-copy p {
+      margin: 0;
+      color: #64748b;
+      font-size: 0.82rem;
+      line-height: 1.4;
     }
 
     .admin-status-row {
@@ -25078,6 +25255,96 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       }
     } catch {
       alert(`Failed to remove "${item.title}". Please check your connection and try again.`);
+    }
+  }
+
+  // Both inline forms (not a modal, same lighter-weight pattern as sendLibraryHelpReply above) —
+  // a short title + a couple of fields doesn't warrant the full Add/Edit modal machinery the
+  // catalog/digital-repository lists use.
+  readonly libraryAnnouncementTitleControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly libraryAnnouncementMessageControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly libraryAnnouncementSaving = signal(false);
+  readonly libraryAnnouncementError = signal<string | null>(null);
+
+  async postLibraryAnnouncement() {
+    const title = this.libraryAnnouncementTitleControl.value.trim();
+    const message = this.libraryAnnouncementMessageControl.value.trim();
+    if (!title || !message || this.libraryAnnouncementSaving()) {
+      return;
+    }
+
+    this.libraryAnnouncementSaving.set(true);
+    this.libraryAnnouncementError.set(null);
+    try {
+      await firstValueFrom(this.managerData.createLibraryAnnouncement({ title, message }));
+      this.libraryAnnouncementTitleControl.setValue('');
+      this.libraryAnnouncementMessageControl.setValue('');
+    } catch (error: any) {
+      this.libraryAnnouncementError.set(error?.error?.message || 'Could not post this notice. Please check your connection and try again.');
+    } finally {
+      this.libraryAnnouncementSaving.set(false);
+    }
+  }
+
+  async deleteLibraryAnnouncement(notice: LibraryAnnouncementRecord) {
+    const shouldDelete = confirm(`Remove the notice "${notice.title}"?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryAnnouncement(notice.id));
+    } catch {
+      alert(`Failed to remove "${notice.title}". Please check your connection and try again.`);
+    }
+  }
+
+  readonly libraryCalendarEventTitleControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly libraryCalendarEventDateControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly libraryCalendarEventDescriptionControl = new FormControl('', { nonNullable: true });
+  readonly libraryCalendarEventSaving = signal(false);
+  readonly libraryCalendarEventError = signal<string | null>(null);
+  // Chronological, not creation order — date is a bare "YYYY-MM-DD" string, so a plain lexicographic
+  // sort already sorts it chronologically.
+  readonly librarySortedCalendarEvents = computed(() =>
+    [...this.managerData.libraryCalendarEvents()].sort((left, right) => left.date.localeCompare(right.date)),
+  );
+
+  async saveLibraryCalendarEvent() {
+    const title = this.libraryCalendarEventTitleControl.value.trim();
+    const date = this.libraryCalendarEventDateControl.value.trim();
+    if (!title || !date || this.libraryCalendarEventSaving()) {
+      return;
+    }
+
+    this.libraryCalendarEventSaving.set(true);
+    this.libraryCalendarEventError.set(null);
+    try {
+      await firstValueFrom(this.managerData.createLibraryCalendarEvent({
+        title,
+        date,
+        description: this.libraryCalendarEventDescriptionControl.value.trim(),
+      }));
+      this.libraryCalendarEventTitleControl.setValue('');
+      this.libraryCalendarEventDateControl.setValue('');
+      this.libraryCalendarEventDescriptionControl.setValue('');
+    } catch (error: any) {
+      this.libraryCalendarEventError.set(error?.error?.message || 'Could not add this event. Please check your connection and try again.');
+    } finally {
+      this.libraryCalendarEventSaving.set(false);
+    }
+  }
+
+  async deleteLibraryCalendarEvent(event: LibraryCalendarEventRecord) {
+    const shouldDelete = confirm(`Remove the calendar event "${event.title}"?`);
+    if (!shouldDelete) {
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryCalendarEvent(event.id));
+    } catch {
+      alert(`Failed to remove "${event.title}". Please check your connection and try again.`);
     }
   }
 

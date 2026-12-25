@@ -78,6 +78,16 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
         </div>
       </header>
 
+      <section class="library-notice-stack" aria-label="Library notices" *ngIf="studentData.libraryAnnouncements().length">
+        <article class="library-notice-banner" *ngFor="let notice of studentData.libraryAnnouncements()">
+          <svg class="library-notice-icon" width="20" height="20" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-5v12L3 14v-3Z" stroke="#4338ca" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 15v4a2 2 0 0 0 2 2h1" stroke="#4338ca" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <div class="library-notice-copy">
+            <div class="library-notice-title">{{ notice.title }}</div>
+            <p class="library-notice-message">{{ notice.message }}</p>
+          </div>
+        </article>
+      </section>
+
       <section class="dashboard-stats-row" aria-label="Key metrics" *ngIf="!studentData.libraryOnlyPlan()">
         <article class="stat-card stat-courses">
           <div class="stat-icon">
@@ -358,6 +368,47 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 1.25rem;
+    }
+
+    .library-notice-stack {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    .library-notice-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      padding: 0.95rem 1.1rem;
+      border: 1px solid rgba(67, 56, 202, 0.18);
+      border-left: 4px solid #4338ca;
+      border-radius: 14px;
+      background: rgba(79, 70, 229, 0.06);
+    }
+
+    .library-notice-icon {
+      flex: 0 0 auto;
+      margin-top: 0.15rem;
+    }
+
+    .library-notice-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      min-width: 0;
+    }
+
+    .library-notice-title {
+      color: #312e81;
+      font-weight: 700;
+      font-size: 0.95rem;
+    }
+
+    .library-notice-message {
+      margin: 0;
+      color: #3f3f6b;
+      font-size: 0.88rem;
+      line-height: 1.4;
     }
 
     .stat-card {

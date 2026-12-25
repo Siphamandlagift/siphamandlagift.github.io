@@ -144,11 +144,15 @@ export type StudentCalendarEvent = {
   id: string;
   date: Date;
   title: string;
-  kind: 'course' | 'assignment' | 'holiday';
+  kind: 'course' | 'assignment' | 'holiday' | 'library';
   courseName?: string;
   offeringId?: string;
   stepId?: string;
   actionLabel?: string;
+  // Only ever set for a 'library' kind event (see buildLibraryCalendarEvents) — an admin-authored
+  // calendar event's own free-text note, shown in the calendar's tooltip since there's no course
+  // to navigate to the way an assignment's actionLabel does.
+  description?: string;
 };
 
 export type StudentCourseNavigationRequest = {
@@ -440,8 +444,14 @@ export class StudentDataService {
     // the computed only reruns when courses/offerings change — and a browser session only lasts
     // minutes/hours, not long enough to drift outside this window.
     const holidayEvents = this.buildSouthAfricanHolidayEvents([currentYear - 1, currentYear, currentYear + 1, currentYear + 2]);
-    return [...courseEvents, ...holidayEvents].sort((left, right) => left.date.getTime() - right.date.getTime());
+    const libraryEvents = this.buildLibraryCalendarEvents();
+    return [...courseEvents, ...holidayEvents, ...libraryEvents].sort((left, right) => left.date.getTime() - right.date.getTime());
   });
+  // A library-wide broadcast banner (see LibraryAnnouncementRecord's own comment server-side) —
+  // newest first. Reversed rather than sorted by createdOn, which is a locale-formatted display
+  // string ("25 Dec 2026"), not something safe to re-parse/compare client-side — the server only
+  // ever appends new notices, so the stored array is already oldest-to-newest.
+  readonly libraryAnnouncements = computed(() => [...this.managerData.libraryAnnouncements()].reverse());
   readonly courseNavigationRequest = this.courseNavigationRequestSignal.asReadonly();
   readonly assessmentAttempts = this.assessmentAttemptsSignal.asReadonly();
   readonly loadedTrainingManagers = computed(() => this.managerData.trainingManagers());
@@ -1920,6 +1930,26 @@ export class StudentDataService {
         };
         return [event, observed];
       });
+    });
+  }
+
+  // An admin-authored calendar event (see LibraryCalendarEventRecord's own comment server-side) —
+  // same non-clickable rendering as a holiday event (no courseName/actionLabel), but carries its
+  // own free-text description instead, since there's nothing to navigate to.
+  private buildLibraryCalendarEvents(): StudentCalendarEvent[] {
+    return this.managerData.libraryCalendarEvents().flatMap((entry) => {
+      const date = this.parseCalendarDate(entry.date);
+      if (!date) {
+        return [];
+      }
+
+      return [{
+        id: entry.id,
+        date,
+        title: entry.title,
+        kind: 'library',
+        description: entry.description || undefined,
+      } satisfies StudentCalendarEvent];
     });
   }
 

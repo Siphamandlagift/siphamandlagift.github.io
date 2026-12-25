@@ -98,11 +98,13 @@ type CalendarDay = {
               <ul class="event-list">
                 @for (event of selectedDayEvents(); track event.id) {
                   <li class="event-item" [class]="'event-item-' + eventUrgency(event)" [class.event-item-clickable]="!!event.actionLabel" [title]="eventTooltip(event)">
-                    <span class="event-icon" [class.event-icon-assignment]="event.kind === 'assignment'" [class.event-icon-holiday]="event.kind === 'holiday'" aria-hidden="true">
+                    <span class="event-icon" [class.event-icon-assignment]="event.kind === 'assignment'" [class.event-icon-holiday]="event.kind === 'holiday'" [class.event-icon-library]="event.kind === 'library'" aria-hidden="true">
                       @if (event.kind === 'assignment') {
                         <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
                       } @else if (event.kind === 'holiday') {
                         <svg viewBox="0 0 24 24"><path d="M5 21V3M5 4h14l-3 4 3 4H5" /></svg>
+                      } @else if (event.kind === 'library') {
+                        <svg viewBox="0 0 24 24"><path d="M3 11l18-5v12L3 14v-3Z" /><path d="M7 15v4a2 2 0 0 0 2 2h1" /></svg>
                       } @else {
                         <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z" /></svg>
                       }
@@ -132,11 +134,13 @@ type CalendarDay = {
               <ul class="event-list">
                 @for (event of upcomingEvents(); track event.id) {
                   <li class="event-item" [class]="'event-item-' + eventUrgency(event)" [class.event-item-clickable]="!!event.actionLabel" [title]="eventTooltip(event)">
-                    <span class="event-icon" [class.event-icon-assignment]="event.kind === 'assignment'" [class.event-icon-holiday]="event.kind === 'holiday'" aria-hidden="true">
+                    <span class="event-icon" [class.event-icon-assignment]="event.kind === 'assignment'" [class.event-icon-holiday]="event.kind === 'holiday'" [class.event-icon-library]="event.kind === 'library'" aria-hidden="true">
                       @if (event.kind === 'assignment') {
                         <svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" /></svg>
                       } @else if (event.kind === 'holiday') {
                         <svg viewBox="0 0 24 24"><path d="M5 21V3M5 4h14l-3 4 3 4H5" /></svg>
+                      } @else if (event.kind === 'library') {
+                        <svg viewBox="0 0 24 24"><path d="M3 11l18-5v12L3 14v-3Z" /><path d="M7 15v4a2 2 0 0 0 2 2h1" /></svg>
                       } @else {
                         <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15Z" /></svg>
                       }
@@ -512,6 +516,11 @@ type CalendarDay = {
       color: #15803d;
     }
 
+    .event-icon-library {
+      background: rgba(79, 70, 229, 0.14);
+      color: #4338ca;
+    }
+
     .event-icon svg {
       width: 0.85rem;
       height: 0.85rem;
@@ -802,9 +811,13 @@ export class StudentCalendarComponent {
   // can't push a row (or the whole compact sidebar list) taller — this is where the untruncated
   // text actually lives, surfaced as a native tooltip on hover/focus instead.
   eventTooltip(event: StudentCalendarEvent): string {
-    return event.kind === 'assignment' && event.courseName
-      ? `${event.title} — ${event.courseName}`
-      : event.title;
+    if (event.kind === 'assignment' && event.courseName) {
+      return `${event.title} — ${event.courseName}`;
+    }
+    if (event.kind === 'library' && event.description) {
+      return `${event.title} — ${event.description}`;
+    }
+    return event.title;
   }
 
   private urgencyForDaysUntil(days: number): 'past' | 'today' | 'soon' | 'normal' {
