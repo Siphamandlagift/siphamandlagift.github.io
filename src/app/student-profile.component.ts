@@ -1678,7 +1678,9 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                   class="library-discovery-search"
                   placeholder="Search digitised material by title or topic…"
                   [value]="libraryDiscoverySearchQuery()"
-                  (input)="onLibraryDiscoverySearchInput($event)" />
+                  (input)="onLibraryDiscoverySearchInput($event)"
+                  (keyup.enter)="searchLibraryDigitalRepositoryItems()" />
+                <button type="button" class="library-discovery-search-btn" (click)="searchLibraryDigitalRepositoryItems()">Search</button>
               </div>
 
               <ng-container *ngIf="recommendedLibraryDigitalRepositoryItems().length">
@@ -1696,7 +1698,11 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                 <ng-container *ngFor="let item of filteredLibraryDigitalRepositoryItems()">
                   <ng-container *ngTemplateOutlet="libraryDigitalItemCard; context: { $implicit: item }"></ng-container>
                 </ng-container>
-                <article class="utility-card" *ngIf="!filteredLibraryDigitalRepositoryItems().length">
+                <article class="utility-card" *ngIf="!libraryHasSearchedDigitalRepositoryItems()">
+                  <div class="utility-card-title">Search the digital repository</div>
+                  <p class="utility-card-copy">Type a search term above, then click Search to see digitised material.</p>
+                </article>
+                <article class="utility-card" *ngIf="libraryHasSearchedDigitalRepositoryItems() && !filteredLibraryDigitalRepositoryItems().length">
                   <div class="utility-card-title">No digitised material found</div>
                   <p class="utility-card-copy">Check back later for digitised books, archives and other material, or try a different search term.</p>
                 </article>
@@ -5715,10 +5721,6 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .filter((token) => token.length > 0);
   }
 
-  private libraryQueryTokens(): string[] {
-    return this.tokenizeLibraryQuery(this.libraryDiscoverySearchQuery());
-  }
-
   // Standard edit-distance DP — how many single-character edits turn `a` into `b`. Used to tell
   // "helth" apart from an unrelated word, not just "health" vs "helth" exactly.
   private levenshteinDistance(a: string, b: string): number {
@@ -5896,8 +5898,22 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .map((entry) => entry.resource);
   });
 
+  // Mirrors libraryCommittedSearch above — the digital repository grid stays hidden until the
+  // student runs a search here too, rather than live-filtering on every keystroke.
+  private readonly libraryDigitalRepositoryCommittedQuery = signal<string | null>(null);
+  readonly libraryHasSearchedDigitalRepositoryItems = computed(() => this.libraryDigitalRepositoryCommittedQuery() !== null);
+
+  searchLibraryDigitalRepositoryItems() {
+    this.libraryDigitalRepositoryCommittedQuery.set(this.libraryDiscoverySearchQuery());
+  }
+
   readonly filteredLibraryDigitalRepositoryItems = computed(() => {
-    const queryTokens = this.libraryQueryTokens();
+    const committedQuery = this.libraryDigitalRepositoryCommittedQuery();
+    if (committedQuery === null) {
+      return [];
+    }
+
+    const queryTokens = this.tokenizeLibraryQuery(committedQuery);
     const interests = this.selectedLibraryInterests();
     const items = this.managerData.libraryDigitalRepositoryItems();
 
@@ -5947,7 +5963,8 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
 
   readonly recommendedLibraryDigitalRepositoryItems = computed(() => {
     const interests = this.selectedLibraryInterests();
-    if (!interests.length || this.libraryQueryTokens().length > 0) {
+    const committedQuery = this.libraryDigitalRepositoryCommittedQuery() ?? '';
+    if (!interests.length || this.tokenizeLibraryQuery(committedQuery).length > 0) {
       return [];
     }
 
