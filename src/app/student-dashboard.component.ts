@@ -118,7 +118,7 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
       </section>
 
       <section class="dashboard-panels">
-        <article class="dashboard-notifications">
+        <article class="dashboard-notifications" *ngIf="!studentData.libraryOnlyPlan()">
           <div class="notifications-header-row">
             <div>
               <h2 class="notifications-title">Recent Notifications</h2>
