@@ -1716,7 +1716,10 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                   <span class="library-discovery-type-pill">{{ libraryResourceTypeLabel(resource.type) }}</span>
                 </div>
                 <p class="utility-card-copy">{{ resource.author }} &middot; {{ resource.language }}</p>
-                <p class="library-discovery-location" *ngIf="resource.type === 'book' && resource.location">Location: {{ resource.location }}</p>
+                <p class="library-discovery-location" *ngIf="resource.type === 'book' && resource.location">Shelf: {{ resource.location }}</p>
+                <div class="library-discovery-city-chips" *ngIf="resource.type === 'book' && libraryResourceLocationBreakdown(resource).length">
+                  <span class="library-discovery-city-chip" *ngFor="let entry of libraryResourceLocationBreakdown(resource)">{{ entry.location }}: {{ entry.count }}</span>
+                </div>
                 <div class="library-discovery-card-footer">
                   <ng-container *ngIf="resource.type === 'book'; else libraryDiscoveryLinkAction">
                     <span
@@ -3800,6 +3803,22 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
       font-size: 0.82rem;
       font-weight: 600;
       color: #475569;
+    }
+
+    .library-discovery-city-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 0.3rem;
+    }
+
+    .library-discovery-city-chip {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #334155;
+      background: #f1f5f9;
+      border-radius: 999px;
+      padding: 0.15rem 0.6rem;
     }
 
     .library-discovery-availability {
@@ -6036,6 +6055,24 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       && copy.condition === 'good'
       && copy.location.trim().toLowerCase().includes(query),
     ).length;
+  }
+
+  // Shown on every catalog card by default (no search needed) so a student can see at a glance
+  // which city/branch actually has this book, e.g. "Johannesburg: 2, Pretoria: 4" — same
+  // 'good'-condition-only simplification as libraryResourceAvailableCopiesAtLocation above. Empty
+  // when the admin hasn't registered any individual copies for this resource yet (that tracking is
+  // optional — see LibraryItemCopyRecord's own comment), in which case the card just falls back to
+  // the plain totalCopies-based availability line.
+  libraryResourceLocationBreakdown(resource: LibraryResourceRecord): { location: string; count: number }[] {
+    const counts = new Map<string, number>();
+    for (const copy of this.managerData.libraryItemCopies()) {
+      if (copy.resourceId !== resource.id || copy.condition !== 'good') {
+        continue;
+      }
+      const location = copy.location.trim() || 'Unspecified location';
+      counts.set(location, (counts.get(location) ?? 0) + 1);
+    }
+    return Array.from(counts, ([location, count]) => ({ location, count })).sort((left, right) => left.location.localeCompare(right.location));
   }
 
   // Whether this resource has ANY tracked copy (any condition) at a matching location — this is
