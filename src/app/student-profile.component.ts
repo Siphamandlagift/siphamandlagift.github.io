@@ -1593,86 +1593,108 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
               <p class="eyebrow">Library</p>
             </div>
 
-            <div class="library-interests-picker" *ngIf="libraryInterestOptions().length">
-              <p class="library-interests-label">Your interests — pick topics to personalise search and get suggestions</p>
-              <div class="library-interests-chips">
-                <button
-                  type="button"
-                  *ngFor="let interest of libraryInterestOptions()"
-                  class="library-interest-chip"
-                  [class.library-interest-chip-active]="selectedLibraryInterests().includes(interest)"
-                  (click)="toggleLibraryInterest(interest)">
-                  {{ interest }}
-                </button>
-              </div>
+            <div class="library-section-tabs">
+              <button type="button" class="library-section-tab" [class.library-section-tab-active]="librarySubPanel() === 'search'" (click)="librarySubPanel.set('search')">Library Resource Search</button>
+              <button type="button" class="library-section-tab" [class.library-section-tab-active]="librarySubPanel() === 'digital-repository'" (click)="librarySubPanel.set('digital-repository')">Digital Repository</button>
             </div>
 
-            <div class="library-discovery-filters">
-              <input
-                type="search"
-                class="library-discovery-search"
-                placeholder="Search by title, author or topic…"
-                [value]="libraryDiscoverySearchQuery()"
-                (input)="onLibraryDiscoverySearchInput($event)" />
-              <select class="library-discovery-filter" [value]="libraryDiscoveryTypeFilter()" (change)="onLibraryDiscoveryTypeFilterChange($event)">
-                <option value="all">All types</option>
-                <option value="book">Books</option>
-                <option value="electronic-resource">Electronic Resources</option>
-                <option value="research-material">Research Material</option>
-              </select>
-              <select class="library-discovery-filter" [value]="libraryDiscoveryLanguageFilter()" (change)="onLibraryDiscoveryLanguageFilterChange($event)">
-                <option value="all">All languages</option>
-                <option *ngFor="let language of libraryDiscoveryLanguageOptions()" [value]="language">{{ language }}</option>
-              </select>
-              <input
-                type="search"
-                class="library-discovery-filter"
-                list="student-library-location-options"
-                placeholder="Select or search a city…"
-                [value]="libraryDiscoveryLocationQuery()"
-                (input)="onLibraryDiscoveryLocationQueryInput($event)" />
-              <datalist id="student-library-location-options">
-                <option *ngFor="let city of libraryLocationOptions" [value]="city"></option>
-              </datalist>
-            </div>
-
-            <ng-container *ngIf="hasLibraryRecommendations()">
-              <div class="section-heading-block library-recommended-heading">
-                <p class="eyebrow">Recommended for you</p>
+            <ng-container *ngIf="librarySubPanel() === 'search'">
+              <div class="library-interests-picker" *ngIf="libraryInterestOptions().length">
+                <p class="library-interests-label">Your interests — pick topics to personalise search and get suggestions</p>
+                <div class="library-interests-chips">
+                  <button
+                    type="button"
+                    *ngFor="let interest of libraryInterestOptions()"
+                    class="library-interest-chip"
+                    [class.library-interest-chip-active]="selectedLibraryInterests().includes(interest)"
+                    (click)="toggleLibraryInterest(interest)">
+                    {{ interest }}
+                  </button>
+                </div>
               </div>
+
+              <div class="library-discovery-filters">
+                <input
+                  type="search"
+                  class="library-discovery-search"
+                  placeholder="Search by title, author or topic…"
+                  [value]="libraryDiscoverySearchQuery()"
+                  (input)="onLibraryDiscoverySearchInput($event)" />
+                <select class="library-discovery-filter" [value]="libraryDiscoveryTypeFilter()" (change)="onLibraryDiscoveryTypeFilterChange($event)">
+                  <option value="all">All types</option>
+                  <option value="book">Books</option>
+                  <option value="electronic-resource">Electronic Resources</option>
+                  <option value="research-material">Research Material</option>
+                </select>
+                <select class="library-discovery-filter" [value]="libraryDiscoveryLanguageFilter()" (change)="onLibraryDiscoveryLanguageFilterChange($event)">
+                  <option value="all">All languages</option>
+                  <option *ngFor="let language of libraryDiscoveryLanguageOptions()" [value]="language">{{ language }}</option>
+                </select>
+                <input
+                  type="search"
+                  class="library-discovery-filter"
+                  list="student-library-location-options"
+                  placeholder="Select or search a city…"
+                  [value]="libraryDiscoveryLocationQuery()"
+                  (input)="onLibraryDiscoveryLocationQueryInput($event)" />
+                <datalist id="student-library-location-options">
+                  <option *ngFor="let city of libraryLocationOptions" [value]="city"></option>
+                </datalist>
+              </div>
+
+              <ng-container *ngIf="recommendedLibraryResources().length">
+                <div class="section-heading-block library-recommended-heading">
+                  <p class="eyebrow">Recommended for you</p>
+                </div>
+                <div class="library-discovery-results">
+                  <ng-container *ngFor="let resource of recommendedLibraryResources()">
+                    <ng-container *ngTemplateOutlet="libraryCatalogCard; context: { $implicit: resource }"></ng-container>
+                  </ng-container>
+                </div>
+              </ng-container>
+
               <div class="library-discovery-results">
-                <ng-container *ngFor="let resource of recommendedLibraryResources()">
+                <ng-container *ngFor="let resource of filteredLibraryResources()">
                   <ng-container *ngTemplateOutlet="libraryCatalogCard; context: { $implicit: resource }"></ng-container>
                 </ng-container>
-                <ng-container *ngFor="let item of recommendedLibraryDigitalRepositoryItems()">
-                  <ng-container *ngTemplateOutlet="libraryDigitalItemCard; context: { $implicit: item }"></ng-container>
-                </ng-container>
+                <article class="utility-card" *ngIf="!filteredLibraryResources().length">
+                  <div class="utility-card-title">No resources found</div>
+                  <p class="utility-card-copy">Try a different search term, or clear the type/language/location filters.</p>
+                </article>
               </div>
             </ng-container>
 
-            <div class="library-discovery-results">
-              <ng-container *ngFor="let resource of filteredLibraryResources()">
-                <ng-container *ngTemplateOutlet="libraryCatalogCard; context: { $implicit: resource }"></ng-container>
-              </ng-container>
-              <article class="utility-card" *ngIf="!filteredLibraryResources().length">
-                <div class="utility-card-title">No resources found</div>
-                <p class="utility-card-copy">Try a different search term, or clear the type/language/location filters.</p>
-              </article>
-            </div>
+            <ng-container *ngIf="librarySubPanel() === 'digital-repository'">
+              <div class="library-discovery-filters">
+                <input
+                  type="search"
+                  class="library-discovery-search"
+                  placeholder="Search digitised material by title or topic…"
+                  [value]="libraryDiscoverySearchQuery()"
+                  (input)="onLibraryDiscoverySearchInput($event)" />
+              </div>
 
-            <div class="section-heading-block library-digital-repository-heading">
-              <p class="eyebrow">Digital Repository</p>
-            </div>
-
-            <div class="library-discovery-results">
-              <ng-container *ngFor="let item of filteredLibraryDigitalRepositoryItems()">
-                <ng-container *ngTemplateOutlet="libraryDigitalItemCard; context: { $implicit: item }"></ng-container>
+              <ng-container *ngIf="recommendedLibraryDigitalRepositoryItems().length">
+                <div class="section-heading-block library-recommended-heading">
+                  <p class="eyebrow">Recommended for you</p>
+                </div>
+                <div class="library-discovery-results">
+                  <ng-container *ngFor="let item of recommendedLibraryDigitalRepositoryItems()">
+                    <ng-container *ngTemplateOutlet="libraryDigitalItemCard; context: { $implicit: item }"></ng-container>
+                  </ng-container>
+                </div>
               </ng-container>
-              <article class="utility-card" *ngIf="!filteredLibraryDigitalRepositoryItems().length">
-                <div class="utility-card-title">No digitised material found</div>
-                <p class="utility-card-copy">Check back later for digitised books, archives and other material, or try a different search term.</p>
-              </article>
-            </div>
+
+              <div class="library-discovery-results">
+                <ng-container *ngFor="let item of filteredLibraryDigitalRepositoryItems()">
+                  <ng-container *ngTemplateOutlet="libraryDigitalItemCard; context: { $implicit: item }"></ng-container>
+                </ng-container>
+                <article class="utility-card" *ngIf="!filteredLibraryDigitalRepositoryItems().length">
+                  <div class="utility-card-title">No digitised material found</div>
+                  <p class="utility-card-copy">Check back later for digitised books, archives and other material, or try a different search term.</p>
+                </article>
+              </div>
+            </ng-container>
 
             <ng-template #libraryCatalogCard let-resource>
               <article class="utility-card library-discovery-card">
@@ -3617,6 +3639,40 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
       gap: 1rem;
     }
 
+    .library-section-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .library-section-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.5rem 1rem;
+      border: 1px solid #dbe1ea;
+      border-radius: 999px;
+      background: #fff;
+      color: #334155;
+      font: inherit;
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+    }
+
+    .library-section-tab:hover {
+      border-color: var(--brand-primary);
+      transform: translateY(-1px);
+    }
+
+    .library-section-tab-active {
+      background: var(--brand-primary);
+      border-color: var(--brand-primary);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+    }
+
     .library-discovery-filters {
       display: grid;
       grid-template-columns: 2fr 1fr 1fr;
@@ -3636,10 +3692,6 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
       gap: 0.75rem;
-    }
-
-    .library-digital-repository-heading {
-      margin-top: 1.5rem;
     }
 
     .library-recommended-heading {
@@ -5569,6 +5621,13 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   // on LmsBootstrapResponse.
   readonly libraryAllowed = computed(() => this.managerData.libraryManagementEnabled());
 
+  // The Library panel's own two subsections — Library Resource Search (catalog: books/electronic
+  // resources/research material) and Digital Repository (uploaded digitised files) are different
+  // enough in shape (one has type/language/location filters and copy availability, the other is
+  // just title/description/file) that stacking both on one scrolling page made it unclear which
+  // search box or filter applied to which set of results below it.
+  readonly librarySubPanel = signal<'search' | 'digital-repository'>('search');
+
   // Library search & discovery — one search across every resource type, with type/language
   // filters. Read-only for a student (see the Library Management System design decision):
   // checking a book in/out stays an admin-only action, done on their behalf.
@@ -5844,10 +5903,6 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .slice(0, 6)
       .map((entry) => entry.item);
   });
-
-  readonly hasLibraryRecommendations = computed(() =>
-    this.recommendedLibraryResources().length > 0 || this.recommendedLibraryDigitalRepositoryItems().length > 0,
-  );
 
   onLibraryDiscoverySearchInput(event: Event) {
     this.libraryDiscoverySearchQuery.set((event.target as HTMLInputElement).value);
