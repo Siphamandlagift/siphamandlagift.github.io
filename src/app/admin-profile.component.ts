@@ -6941,18 +6941,34 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                 </div>
 
                 <div class="admin-edit-form">
-                  <label>
+                  <label class="admin-combobox-field">
                     Book
-                    <select [formControl]="checkoutBookIdControl">
-                      <option value="" disabled>-- Select a book --</option>
-                      @for (book of managerData.libraryResources(); track book.id) {
-                        @if (book.type === 'book') {
-                          <option [value]="book.id" [disabled]="libraryAvailableCopies(book) <= 0">
-                            {{ book.title }} ({{ libraryAvailableCopies(book) }} available)
-                          </option>
+                    <input
+                      type="text"
+                      class="admin-combobox-input"
+                      autocomplete="off"
+                      placeholder="Type a title or author…"
+                      [value]="checkoutBookSearchTerm()"
+                      (input)="onCheckoutBookInput($any($event.target).value)"
+                      (focus)="checkoutBookDropdownOpen.set(true)"
+                      (blur)="checkoutBookDropdownOpen.set(false)" />
+                    @if (checkoutBookDropdownOpen()) {
+                      <div class="admin-combobox-options">
+                        @for (book of filteredCheckoutBooks(); track book.id) {
+                          <button
+                            type="button"
+                            class="admin-combobox-option"
+                            [disabled]="libraryAvailableCopies(book) <= 0"
+                            (mousedown)="$event.preventDefault()"
+                            (click)="selectCheckoutBook(book)">
+                            <span>{{ book.title }}</span>
+                            <span class="admin-combobox-option-meta">{{ libraryAvailableCopies(book) }} available</span>
+                          </button>
+                        } @empty {
+                          <div class="admin-combobox-empty">No books match.</div>
                         }
-                      }
-                    </select>
+                      </div>
+                    }
                   </label>
                   <label class="admin-combobox-field">
                     Learner
@@ -14023,6 +14039,15 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
     .admin-combobox-option:hover,
     .admin-combobox-option:focus {
       background: rgba(56, 189, 248, 0.12);
+    }
+
+    .admin-combobox-option:disabled {
+      color: #94a3b8;
+      cursor: not-allowed;
+    }
+
+    .admin-combobox-option:disabled:hover {
+      background: transparent;
     }
 
     .admin-combobox-option-meta {
@@ -21800,6 +21825,16 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly checkingOutBook = signal(false);
   readonly checkoutError = signal('');
   readonly activeLibraryCheckouts = computed(() => this.managerData.libraryCheckouts().filter((checkout) => checkout.status === 'checked-out'));
+  readonly checkoutBookSearchTerm = signal('');
+  readonly checkoutBookDropdownOpen = signal(false);
+  readonly filteredCheckoutBooks = computed(() => {
+    const query = this.checkoutBookSearchTerm().trim().toLowerCase();
+    const books = this.managerData.libraryResources().filter((resource) => resource.type === 'book');
+    if (!query) {
+      return books;
+    }
+    return books.filter((book) => `${book.title} ${book.author}`.toLowerCase().includes(query));
+  });
   readonly checkoutStudentSearchTerm = signal('');
   readonly checkoutStudentDropdownOpen = signal(false);
   readonly filteredCheckoutStudents = computed(() => {
@@ -24323,6 +24358,23 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     return resource ? this.libraryAvailableCopies(resource) : 0;
   }
 
+  onCheckoutBookInput(value: string) {
+    this.checkoutBookSearchTerm.set(value);
+    this.checkoutBookDropdownOpen.set(true);
+    // Require an explicit pick from the dropdown — editing the text invalidates any prior
+    // selection rather than silently keeping a stale bookId that no longer matches it.
+    this.checkoutBookIdControl.setValue('');
+  }
+
+  selectCheckoutBook(book: LibraryResourceRecord) {
+    if (this.libraryAvailableCopies(book) <= 0) {
+      return;
+    }
+    this.checkoutBookIdControl.setValue(book.id);
+    this.checkoutBookSearchTerm.set(book.title);
+    this.checkoutBookDropdownOpen.set(false);
+  }
+
   onCheckoutStudentInput(value: string) {
     this.checkoutStudentSearchTerm.set(value);
     this.checkoutStudentDropdownOpen.set(true);
@@ -24354,6 +24406,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
         dueDate: this.checkoutDueDateControl.value,
       }));
       this.checkoutBookIdControl.reset('');
+      this.checkoutBookSearchTerm.set('');
       this.checkoutStudentIdControl.reset('');
       this.checkoutStudentSearchTerm.set('');
       this.checkoutDueDateControl.reset(this.libraryDateString(14));
