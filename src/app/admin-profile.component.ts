@@ -7077,7 +7077,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   <p class="eyebrow">Holds</p>
                 </div>
 
-                <form class="admin-edit-form" (ngSubmit)="submitCreateLibraryHold()">
+                <div class="admin-edit-form">
                   <label>
                     Book
                     <select [formControl]="holdBookIdControl">
@@ -7104,11 +7104,11 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   }
 
                   <div class="admin-form-actions">
-                    <button type="submit" class="admin-primary-btn" [disabled]="creatingHold() || holdBookIdControl.invalid || holdStudentIdControl.invalid">
+                    <button type="button" class="admin-primary-btn" [disabled]="creatingHold() || holdBookIdControl.invalid || holdStudentIdControl.invalid" (click)="submitCreateLibraryHold()">
                       {{ creatingHold() ? 'Creating…' : 'Create Hold' }}
                     </button>
                   </div>
-                </form>
+                </div>
 
                 <div class="training-provider-table-wrap">
                   <div class="training-provider-row library-checkout-row training-provider-table-head">
@@ -8036,10 +8036,10 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
                   }
 
-                  <form class="admin-edit-form" (ngSubmit)="saveLibraryFineEdit()">
+                  <div class="admin-edit-form">
                     <label>
                       Amount (R)
-                      <input type="number" min="0" step="0.01" [formControl]="fineAmountControl" />
+                      <input type="number" min="0" step="0.01" [formControl]="fineAmountControl" (keyup.enter)="saveLibraryFineEdit()" />
                     </label>
                     <label>
                       Status
@@ -8051,10 +8051,10 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       </select>
                     </label>
                     <div class="admin-form-actions">
-                      <button type="submit" class="admin-primary-btn">Save</button>
+                      <button type="button" class="admin-primary-btn" [disabled]="fineAmountControl.invalid" (click)="saveLibraryFineEdit()">Save</button>
                       <button type="button" class="admin-secondary-btn" (click)="cancelLibraryFineEdit()">Cancel</button>
                     </div>
-                  </form>
+                  </div>
                 </section>
               </div>
             }
