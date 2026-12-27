@@ -1726,7 +1726,6 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                   <span class="library-discovery-type-pill">{{ libraryResourceTypeLabel(resource.type) }}</span>
                 </div>
                 <p class="utility-card-copy">{{ resource.author }} &middot; {{ resource.language }}</p>
-                <p class="library-discovery-location" *ngIf="resource.type === 'book' && resource.location">Shelf: {{ resource.location }}</p>
                 <div class="library-discovery-city-chips" *ngIf="resource.type === 'book' && libraryResourceLocationBreakdown(resource).length">
                   <span class="library-discovery-city-chip" *ngFor="let entry of libraryResourceLocationBreakdown(resource)">{{ entry.location }}: {{ entry.count }}</span>
                 </div>
@@ -3847,13 +3846,6 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
 
     .library-discovery-card-footer {
       margin-top: 0.2rem;
-    }
-
-    .library-discovery-location {
-      margin: 0;
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: #475569;
     }
 
     .library-discovery-city-chips {
@@ -6131,6 +6123,15 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     return this.managerData.libraryAvailableCopies()[resource.id] ?? 0;
   }
 
+  // Whether the admin has registered any individually tracked copies (see LibraryItemCopyRecord's
+  // own comment — that per-copy tracking is optional) for this resource at all. When they haven't,
+  // the resource's own `location` field (now always a LIBRARY_LOCATIONS city, same list the admin
+  // picks a copy's location from) is the sole source of truth for where it lives, so the methods
+  // below fall back to it instead of reporting the resource as being nowhere.
+  private libraryResourceHasTrackedCopies(resource: LibraryResourceRecord): boolean {
+    return this.managerData.libraryItemCopies().some((copy: LibraryItemCopyRecord) => copy.resourceId === resource.id);
+  }
+
   // Counts only this resource's 'good'-condition tracked copies whose location contains the given
   // (case-insensitive) search text — same simplification as the admin's own inventory report: a
   // checkout isn't tied to one specific copy, so this can't be adjusted for active checkouts at
@@ -6140,19 +6141,21 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     if (!query) {
       return 0;
     }
-    return this.managerData.libraryItemCopies().filter((copy: LibraryItemCopyRecord) =>
-      copy.resourceId === resource.id
-      && copy.condition === 'good'
-      && copy.location.trim().toLowerCase().includes(query),
-    ).length;
+    if (this.libraryResourceHasTrackedCopies(resource)) {
+      return this.managerData.libraryItemCopies().filter((copy: LibraryItemCopyRecord) =>
+        copy.resourceId === resource.id
+        && copy.condition === 'good'
+        && copy.location.trim().toLowerCase().includes(query),
+      ).length;
+    }
+    return resource.location.trim().toLowerCase().includes(query) ? this.libraryResourceAvailableCopies(resource) : 0;
   }
 
   // Shown on every catalog card by default (no search needed) so a student can see at a glance
   // which city/branch actually has this book, e.g. "Johannesburg: 2, Pretoria: 4" — same
-  // 'good'-condition-only simplification as libraryResourceAvailableCopiesAtLocation above. Empty
-  // when the admin hasn't registered any individual copies for this resource yet (that tracking is
-  // optional — see LibraryItemCopyRecord's own comment), in which case the card just falls back to
-  // the plain totalCopies-based availability line.
+  // 'good'-condition-only simplification as libraryResourceAvailableCopiesAtLocation above. Falls
+  // back to the resource's own single `location` city (with its plain available-copies count) when
+  // the admin hasn't registered any individual copies for this resource yet.
   libraryResourceLocationBreakdown(resource: LibraryResourceRecord): { location: string; count: number }[] {
     const counts = new Map<string, number>();
     for (const copy of this.managerData.libraryItemCopies()) {
@@ -6162,18 +6165,29 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       const location = copy.location.trim() || 'Unspecified location';
       counts.set(location, (counts.get(location) ?? 0) + 1);
     }
+    if (counts.size === 0 && resource.location.trim()) {
+      const available = this.libraryResourceAvailableCopies(resource);
+      if (available > 0) {
+        counts.set(resource.location.trim(), available);
+      }
+    }
     return Array.from(counts, ([location, count]) => ({ location, count })).sort((left, right) => left.location.localeCompare(right.location));
   }
 
   // Whether this resource has ANY tracked copy (any condition) at a matching location — this is
   // what the location filter narrows results to, same "does this location carry it at all" idea as
   // the type/language filters above. libraryResourceAvailableCopiesAtLocation (good-condition only)
-  // then decides whether to show "available" or "not available" for the ones that pass.
+  // then decides whether to show "available" or "not available" for the ones that pass. Falls back
+  // to matching the resource's own `location` city when it has no individually tracked copies.
   private libraryResourceHasCopiesAtLocation(resource: LibraryResourceRecord, locationQuery: string): boolean {
     const query = locationQuery.trim().toLowerCase();
-    return this.managerData.libraryItemCopies().some((copy: LibraryItemCopyRecord) =>
+    const matchesTrackedCopy = this.managerData.libraryItemCopies().some((copy: LibraryItemCopyRecord) =>
       copy.resourceId === resource.id && copy.location.trim().toLowerCase().includes(query),
     );
+    if (matchesTrackedCopy) {
+      return true;
+    }
+    return !this.libraryResourceHasTrackedCopies(resource) && resource.location.trim().toLowerCase().includes(query);
   }
   readonly studentTheme = computed<LmsBrandThemeOption>(
     () => this.branding.themeOptions.find((theme) => theme.id === this.studentData.settings().themePreference) ?? this.branding.currentTheme(),

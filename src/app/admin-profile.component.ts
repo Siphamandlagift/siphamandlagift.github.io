@@ -8947,8 +8947,16 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   <input type="number" min="1" [formControl]="form.controls.totalCopies" />
                 </label>
                 <label>
-                  Location
-                  <input type="text" [formControl]="form.controls.location" placeholder="e.g. Main Library, Shelf B3" />
+                  Location (city)
+                  <input type="text" [formControl]="form.controls.location" list="library-resource-location-options" placeholder="Select or search a city…" />
+                  @if (form.controls.location.errors?.['invalidLibraryLocation'] && form.controls.location.touched) {
+                    <span class="field-error">Pick a city from the list.</span>
+                  }
+                  <datalist id="library-resource-location-options">
+                    @for (city of libraryLocationOptions; track city) {
+                      <option [value]="city"></option>
+                    }
+                  </datalist>
                 </label>
               } @else {
                 <label>
@@ -23872,7 +23880,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       genre: new FormControl('', { nonNullable: true, validators: [Validators.required, libraryGenreValidator] }),
       totalCopies: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
       link: new FormControl('', { nonNullable: true }),
-      location: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      location: new FormControl('', { nonNullable: true, validators: [Validators.required, libraryLocationValidator] }),
       isbn: new FormControl('', { nonNullable: true }),
       publisher: new FormControl('', { nonNullable: true }),
       publicationYear: new FormControl<number | null>(null),
@@ -23889,7 +23897,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       if (type === 'book') {
         form.controls.totalCopies.setValidators([Validators.required, Validators.min(1)]);
         form.controls.link.clearValidators();
-        form.controls.location.setValidators([Validators.required]);
+        form.controls.location.setValidators([Validators.required, libraryLocationValidator]);
       } else {
         form.controls.totalCopies.clearValidators();
         form.controls.link.setValidators([Validators.required]);
@@ -23962,7 +23970,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   private getLibraryBulkUploadTemplateRows() {
     return [
       ['Type', 'Title', 'Author', 'Language', 'Genre', 'Total Copies', 'Link', 'Location', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode', 'Shareable For Interlibrary Loan'],
-      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', 'Health & Wellness', '3', '', 'Main Library, Shelf B3', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
+      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', 'Health & Wellness', '3', '', 'Johannesburg', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
       ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', 'Education & Reference', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', '', ''],
     ];
   }
@@ -24166,6 +24174,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       location = (record.get('location') ?? '').trim();
       if (!location) {
         return { lineNumber, message: 'Location is required for a book.' };
+      }
+      if (!LIBRARY_LOCATION_SET.has(location)) {
+        return { lineNumber, message: 'Location must be a valid South African city — select one from the "Select or search a city" list in the Add Resource form to see the full list of names.' };
       }
     } else {
       link = (record.get('link') ?? '').trim();
