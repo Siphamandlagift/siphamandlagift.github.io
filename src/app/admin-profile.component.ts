@@ -6955,10 +6955,19 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     </select>
                   </label>
                   <label>
+                    Search learner
+                    <input
+                      type="search"
+                      class="admin-inline-search"
+                      placeholder="Search by name, surname, or email…"
+                      [value]="checkoutStudentSearchTerm()"
+                      (input)="checkoutStudentSearchTerm.set($any($event.target).value)" />
+                  </label>
+                  <label>
                     Learner
                     <select [formControl]="checkoutStudentIdControl">
                       <option value="" disabled>-- Select a learner --</option>
-                      @for (student of managerData.students(); track student.id) {
+                      @for (student of filteredCheckoutStudents(); track student.id) {
                         <option [value]="student.id">{{ student.name }} {{ student.surname }}</option>
                       }
                     </select>
@@ -6981,8 +6990,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
               </section>
 
               <section class="admin-section-card">
-                <div class="section-heading-block">
+                <div class="admin-toolbar">
                   <p class="eyebrow">Checked out</p>
+                  <input
+                    type="search"
+                    class="admin-inline-search"
+                    placeholder="Search by learner name or email to find a return…"
+                    [value]="returnsStudentSearchTerm()"
+                    (input)="returnsStudentSearchTerm.set($any($event.target).value)" />
                 </div>
 
                 <div class="training-provider-table-wrap">
@@ -6995,7 +7010,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
 
                   <div class="training-provider-list">
-                  @for (checkout of activeLibraryCheckouts(); track checkout.id) {
+                  @for (checkout of filteredActiveLibraryCheckouts(); track checkout.id) {
                     <article class="training-provider-row library-checkout-active-row">
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Book</div>
@@ -7027,7 +7042,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       </div>
                     </article>
                   } @empty {
-                    <div class="admin-empty-state">No books are currently checked out.</div>
+                    <div class="admin-empty-state">{{ returnsStudentSearchTerm().trim() ? 'No checked-out books match that search.' : 'No books are currently checked out.' }}</div>
                   }
                   </div>
                 </div>
@@ -21712,6 +21727,24 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly checkingOutBook = signal(false);
   readonly checkoutError = signal('');
   readonly activeLibraryCheckouts = computed(() => this.managerData.libraryCheckouts().filter((checkout) => checkout.status === 'checked-out'));
+  readonly checkoutStudentSearchTerm = signal('');
+  readonly filteredCheckoutStudents = computed(() => {
+    const query = this.checkoutStudentSearchTerm().trim().toLowerCase();
+    const students = this.managerData.students();
+    if (!query) {
+      return students;
+    }
+    return students.filter((student) => `${student.name} ${student.surname} ${student.email}`.toLowerCase().includes(query));
+  });
+  readonly returnsStudentSearchTerm = signal('');
+  readonly filteredActiveLibraryCheckouts = computed(() => {
+    const query = this.returnsStudentSearchTerm().trim().toLowerCase();
+    const checkouts = this.activeLibraryCheckouts();
+    if (!query) {
+      return checkouts;
+    }
+    return checkouts.filter((checkout) => this.libraryStudentName(checkout.studentId).toLowerCase().includes(query));
+  });
 
   // Circulation and user services: holds (admin-only — see LibraryHoldRecord's own comment).
   readonly holdBookIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
