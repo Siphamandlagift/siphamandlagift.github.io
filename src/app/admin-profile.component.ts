@@ -7127,26 +7127,88 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                 </label>
 
                 @if (borrowerLookupStudentId()) {
-                  <div class="borrower-lookup-summary">
-                    <div class="borrower-lookup-block">
-                      <h4>Checked out ({{ borrowerCheckouts().length }})</h4>
+                  <div class="borrower-lookup-block">
+                    <h4>Checked out ({{ borrowerCheckouts().length }})</h4>
+                    <div class="training-provider-table-wrap">
+                      <div class="training-provider-row library-borrower-checkout-row training-provider-table-head">
+                        <span>Book</span>
+                        <span>Due Date</span>
+                        <span>Fine</span>
+                        <span>Actions</span>
+                      </div>
+
+                      <div class="training-provider-list">
                       @for (checkout of borrowerCheckouts(); track checkout.id) {
-                        <p>{{ libraryBookTitle(checkout.bookId) }} — due {{ checkout.dueDate }}{{ isLibraryCheckoutOverdue(checkout) ? ' (overdue)' : '' }}</p>
+                        <article class="training-provider-row library-borrower-checkout-row">
+                          <div class="training-provider-cell">
+                            <div class="admin-user-field-label">Book</div>
+                            <span>{{ libraryBookTitle(checkout.bookId) }}</span>
+                          </div>
+                          <div class="training-provider-cell">
+                            <div class="admin-user-field-label">Due Date</div>
+                            <span class="provider-status-pill" [class.provider-status-pill-expired]="isLibraryCheckoutOverdue(checkout)" [class.provider-status-pill-active]="!isLibraryCheckoutOverdue(checkout)">
+                              {{ checkout.dueDate }}{{ isLibraryCheckoutOverdue(checkout) ? ' (overdue)' : '' }}
+                            </span>
+                          </div>
+                          <div class="training-provider-cell">
+                            <div class="admin-user-field-label">Fine</div>
+                            <span>{{ checkout.fineStatus === 'none' ? '—' : (checkout.fineStatus + ' R' + checkout.fineAmount) }}</span>
+                          </div>
+                          <div class="training-provider-cell training-provider-actions-cell">
+                            <div class="admin-user-field-label">Actions</div>
+                            <div class="admin-user-actions">
+                              <button type="button" class="admin-inline-btn" (click)="markLibraryCheckoutReturned(checkout)">Mark Returned</button>
+                              <button type="button" class="admin-inline-btn" (click)="openLibraryFineEditor(checkout)">Record Fine</button>
+                              @if (isLibraryCheckoutOverdue(checkout)) {
+                                <button type="button" class="admin-inline-btn" (click)="sendLibraryOverdueNotice(checkout)">Send Notice</button>
+                              }
+                            </div>
+                          </div>
+                        </article>
                       } @empty {
-                        <p class="admin-field-hint">Nothing currently checked out.</p>
+                        <div class="admin-empty-state">Nothing currently checked out.</div>
                       }
+                      </div>
                     </div>
-                    <div class="borrower-lookup-block">
-                      <h4>Pending holds ({{ borrowerHolds().length }})</h4>
+                  </div>
+
+                  <div class="borrower-lookup-block">
+                    <h4>Pending holds ({{ borrowerHolds().length }})</h4>
+                    <div class="training-provider-table-wrap">
+                      <div class="training-provider-row library-borrower-hold-row training-provider-table-head">
+                        <span>Book</span>
+                        <span>Requested</span>
+                        <span>Actions</span>
+                      </div>
+
+                      <div class="training-provider-list">
                       @for (hold of borrowerHolds(); track hold.id) {
-                        <p>{{ libraryBookTitle(hold.bookId) }}</p>
+                        <article class="training-provider-row library-borrower-hold-row">
+                          <div class="training-provider-cell">
+                            <div class="admin-user-field-label">Book</div>
+                            <span>{{ libraryBookTitle(hold.bookId) }}</span>
+                          </div>
+                          <div class="training-provider-cell">
+                            <div class="admin-user-field-label">Requested</div>
+                            <span>{{ hold.createdAt | date: 'mediumDate' }}</span>
+                          </div>
+                          <div class="training-provider-cell training-provider-actions-cell">
+                            <div class="admin-user-field-label">Actions</div>
+                            <div class="admin-user-actions">
+                              <button type="button" class="admin-inline-btn" [disabled]="libraryAvailableCopiesById(hold.bookId) <= 0" (click)="submitFulfillLibraryHold(hold)">Fulfill</button>
+                              <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="submitCancelLibraryHold(hold)">Cancel</button>
+                            </div>
+                          </div>
+                        </article>
                       } @empty {
-                        <p class="admin-field-hint">No pending holds.</p>
+                        <div class="admin-empty-state">No pending holds.</div>
                       }
+                      </div>
                     </div>
-                    <div class="borrower-lookup-block">
-                      <h4>Fines owed: R{{ borrowerFinesOwed() }}</h4>
-                    </div>
+                  </div>
+
+                  <div class="borrower-lookup-block">
+                    <h4>Fines owed: R{{ borrowerFinesOwed() }}</h4>
                   </div>
                 }
               </section>
@@ -14120,23 +14182,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
       font-size: 0.82rem;
     }
 
-    .borrower-lookup-summary {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 1rem;
-      margin-top: 1rem;
+    .borrower-lookup-block {
+      margin-top: 1.25rem;
     }
 
     .borrower-lookup-block h4 {
       margin: 0 0 0.5rem;
       font-size: 0.85rem;
       color: #0f172a;
-    }
-
-    .borrower-lookup-block p {
-      margin: 0 0 0.3rem;
-      font-size: 0.85rem;
-      color: #334155;
     }
 
     .checkbox-label {
@@ -14310,6 +14363,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
     .library-checkout-active-row {
       grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.3fr);
+    }
+
+    .library-borrower-checkout-row {
+      grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.3fr);
+    }
+
+    .library-borrower-hold-row {
+      grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.3fr);
     }
 
     .library-acquisition-row {
