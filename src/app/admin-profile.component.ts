@@ -1539,7 +1539,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
           }
 
           @if (selectedPanel() === 'dashboard') {
-            <section class="admin-panel">
+            <section class="admin-panel admin-dashboard-panel">
               <div class="section-heading-block admin-dashboard-heading">
                 <p class="eyebrow">Dashboard</p>
                 <h1>Overview</h1>
@@ -12521,6 +12521,80 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
     .admin-dashboard-heading {
       margin-bottom: 0.15rem;
+    }
+
+    /* Soft, airy "glass card" treatment for the Dashboard overview only — scoped via this
+       wrapper class (descendant selectors below) rather than editing .admin-metric-card /
+       .admin-gauge-card / .admin-section-card directly, since those base classes are reused
+       by every other admin page and must keep their plain flat-white styling there. The blob
+       colours are derived from the org's own brand theme (--admin-primary/--admin-secondary,
+       set per tenant for white-labelling) via color-mix rather than hardcoded hues, so the look
+       stays on-brand for every organisation instead of forcing one fixed palette on all of them. */
+    .admin-dashboard-panel {
+      position: relative;
+      isolation: isolate;
+      padding: calc(1.35rem * var(--ui-scale));
+      border-radius: 26px;
+      background: linear-gradient(180deg, #f7f8fc 0%, #eef1fa 100%);
+    }
+
+    .admin-dashboard-panel::before,
+    .admin-dashboard-panel::after {
+      content: '';
+      position: absolute;
+      z-index: -1;
+      border-radius: 999px;
+      filter: blur(60px);
+      pointer-events: none;
+    }
+
+    .admin-dashboard-panel::before {
+      top: -10%;
+      left: -6%;
+      width: 26rem;
+      height: 20rem;
+      background: radial-gradient(circle, color-mix(in srgb, var(--admin-primary) 30%, transparent) 0%, transparent 72%);
+    }
+
+    .admin-dashboard-panel::after {
+      top: 4%;
+      right: -8%;
+      width: 24rem;
+      height: 22rem;
+      background:
+        radial-gradient(circle at 30% 30%, color-mix(in srgb, var(--admin-secondary) 26%, transparent) 0%, transparent 60%),
+        radial-gradient(circle at 70% 70%, rgba(167, 243, 208, 0.4) 0%, transparent 65%);
+    }
+
+    .admin-dashboard-panel .admin-metric-card,
+    .admin-dashboard-panel .admin-gauge-card,
+    .admin-dashboard-panel .admin-section-card {
+      background: rgba(255, 255, 255, 0.64);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.6);
+      border-radius: 20px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+    }
+
+    .admin-dashboard-panel .admin-metric-card-accent {
+      background: rgba(255, 255, 255, 0.64);
+      border-color: rgba(255, 255, 255, 0.6);
+    }
+
+    .admin-dashboard-panel .admin-metric-card:hover {
+      box-shadow: 0 14px 34px rgba(15, 23, 42, 0.1);
+    }
+
+    .admin-dashboard-panel .admin-gauge-card {
+      background: linear-gradient(165deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.55) 100%);
+    }
+
+    @media (min-width: 1121px) {
+      .admin-dashboard-panel .admin-metric-grid-2x2 {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-rows: 1fr;
+      }
     }
 
     .admin-metric-icon {
