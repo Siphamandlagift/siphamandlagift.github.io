@@ -26,12 +26,12 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
   imports: [CommonModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="dashboard-content">
-      <header class="dashboard-header-row">
+    <section class="dashboard-content" [class.dashboard-content-compact]="studentData.libraryOnlyPlan()">
+      <header class="dashboard-header-row" [class.dashboard-header-row-compact]="studentData.libraryOnlyPlan()">
         <div class="dashboard-title-group">
-          <p class="dashboard-kicker">Student Overview</p>
+          <p class="dashboard-kicker">{{ studentData.libraryOnlyPlan() ? 'Library' : 'Student Overview' }}</p>
           <h1 class="dashboard-title">Welcome back, {{ studentData.displayName() }}!</h1>
-          <p class="dashboard-subtitle">Here is your learning hub snapshot for today.</p>
+          <p class="dashboard-subtitle">{{ studentData.libraryOnlyPlan() ? "Here's what's happening with your library account." : 'Here is your learning hub snapshot for today.' }}</p>
         </div>
         <div class="dashboard-search" *ngIf="!studentData.libraryOnlyPlan()">
           <div class="dashboard-search-wrap">
@@ -78,6 +78,25 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
         </div>
       </header>
 
+      <section class="library-quick-stats" aria-label="Library summary" *ngIf="studentData.libraryOnlyPlan()">
+        <article class="library-quick-stat">
+          <span class="library-quick-stat-value">{{ studentData.myCheckedOutBooks().length }}</span>
+          <span class="library-quick-stat-label">Checked out</span>
+        </article>
+        <article class="library-quick-stat" [class.library-quick-stat-alert]="overdueCheckedOutCount() > 0">
+          <span class="library-quick-stat-value">{{ overdueCheckedOutCount() }}</span>
+          <span class="library-quick-stat-label">Overdue</span>
+        </article>
+        <article class="library-quick-stat" *ngIf="unreadNotifications().length">
+          <span class="library-quick-stat-value">{{ unreadNotifications().length }}</span>
+          <span class="library-quick-stat-label">New alerts</span>
+        </article>
+        <article class="library-quick-stat" *ngIf="studentData.libraryAnnouncements().length">
+          <span class="library-quick-stat-value">{{ studentData.libraryAnnouncements().length }}</span>
+          <span class="library-quick-stat-label">Notices</span>
+        </article>
+      </section>
+
       <section class="library-notice-stack" aria-label="Library notices" *ngIf="studentData.libraryAnnouncements().length">
         <article class="library-notice-banner" *ngFor="let notice of studentData.libraryAnnouncements()">
           <svg class="library-notice-icon" width="20" height="20" fill="none" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-5v12L3 14v-3Z" stroke="#4338ca" stroke-width="1.8" stroke-linejoin="round"/><path d="M7 15v4a2 2 0 0 0 2 2h1" stroke="#4338ca" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -117,12 +136,12 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
         </article>
       </section>
 
-      <section class="dashboard-panels">
-        <article class="dashboard-notifications" *ngIf="!studentData.libraryOnlyPlan() || unreadNotifications().length">
+      <section class="dashboard-panels" [class.dashboard-panels-library]="studentData.libraryOnlyPlan()">
+        <article class="dashboard-notifications" [class.dashboard-notifications-compact]="studentData.libraryOnlyPlan()" *ngIf="!studentData.libraryOnlyPlan() || unreadNotifications().length">
           <div class="notifications-header-row">
             <div>
               <h2 class="notifications-title">Recent Notifications</h2>
-              <p class="notifications-subtitle">Stay updated with the latest course activity and announcements.</p>
+              <p class="notifications-subtitle">{{ studentData.libraryOnlyPlan() ? 'Holds ready for pickup and overdue reminders land here.' : 'Stay updated with the latest course activity and announcements.' }}</p>
             </div>
             <button type="button" class="notifications-mark-all" (click)="studentData.markNotificationsRead()">Mark all as read</button>
           </div>
@@ -176,7 +195,7 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
           </div>
         </article>
 
-        <article class="dashboard-library-panel" *ngIf="studentData.libraryAllowed()">
+        <article class="dashboard-library-panel" [class.dashboard-library-panel-compact]="studentData.libraryOnlyPlan()" *ngIf="studentData.libraryAllowed()">
           <h2 class="progress-panel-title">Books Checked Out</h2>
           <div class="library-checkout-list">
             <div *ngIf="!studentData.myCheckedOutBooks().length" class="notifications-empty">No books currently checked out.</div>
@@ -212,11 +231,26 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
       box-shadow: 0 18px 40px rgba(15, 23, 42, 0.08);
     }
 
+    .dashboard-content-compact {
+      gap: 1.1rem;
+      padding: 1.35rem 1.5rem;
+      border-radius: 20px;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.06);
+    }
+
     .dashboard-header-row {
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
       gap: 1.25rem;
+    }
+
+    .dashboard-header-row-compact .dashboard-title {
+      font-size: clamp(1.4rem, 2.1vw, 1.75rem);
+    }
+
+    .dashboard-header-row-compact .dashboard-subtitle {
+      font-size: 0.92rem;
     }
 
     .dashboard-title-group {
@@ -370,6 +404,45 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
       gap: 1.25rem;
     }
 
+    .library-quick-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    .library-quick-stat {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      min-width: 6.5rem;
+      padding: 0.65rem 1rem;
+      background: rgba(255, 255, 255, 0.92);
+      border-radius: 14px;
+      border-left: 3px solid #6366f1;
+      box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05);
+    }
+
+    .library-quick-stat-alert {
+      border-left-color: #ef4444;
+    }
+
+    .library-quick-stat-value {
+      color: #14213d;
+      font-size: 1.4rem;
+      font-weight: 800;
+      line-height: 1;
+    }
+
+    .library-quick-stat-alert .library-quick-stat-value {
+      color: #dc2626;
+    }
+
+    .library-quick-stat-label {
+      color: #64748b;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
     .library-notice-stack {
       display: grid;
       gap: 0.75rem;
@@ -478,7 +551,8 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
 
     .dashboard-notifications,
     .dashboard-progress-panel,
-    .dashboard-succession-panel {
+    .dashboard-succession-panel,
+    .dashboard-library-panel {
       background: rgba(255, 255, 255, 0.92);
       border-radius: 24px;
       box-shadow: 0 18px 40px rgba(15, 23, 42, 0.06);
@@ -490,6 +564,30 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
       grid-column: 1 / -1;
       display: grid;
       gap: 0.9rem;
+    }
+
+    .dashboard-panels-library {
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    }
+
+    .dashboard-notifications-compact,
+    .dashboard-library-panel-compact {
+      border-radius: 18px;
+      padding: 1.1rem 1.2rem;
+    }
+
+    .dashboard-library-panel-compact {
+      grid-column: auto;
+    }
+
+    .dashboard-panels-library .notification-card,
+    .dashboard-panels-library .library-checkout-card {
+      padding: 0.8rem 0.95rem;
+      border-radius: 12px;
+    }
+
+    .dashboard-panels-library .notifications-header-row {
+      margin-bottom: 0.75rem;
     }
 
     .library-checkout-list {
@@ -815,5 +913,6 @@ export class StudentDashboardComponent {
   readonly unreadNotifications = computed(() =>
     this.studentData.notifications().filter((n) => n.unread && !n.dismissed),
   );
+  readonly overdueCheckedOutCount = computed(() => this.studentData.myCheckedOutBooks().filter((book) => book.overdue).length);
   readonly relativeTimeLabel = relativeTimeLabel;
 }
