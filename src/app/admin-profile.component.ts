@@ -7101,30 +7101,32 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   <p class="eyebrow">Borrower Lookup</p>
                 </div>
 
-                <label class="admin-edit-form-span-2 admin-combobox-field">
-                  Learner
-                  <input
-                    type="text"
-                    class="admin-combobox-input"
-                    autocomplete="off"
-                    placeholder="Type a name, surname, or email…"
-                    [value]="borrowerLookupSearchTerm()"
-                    (input)="onBorrowerLookupSearchInput($any($event.target).value)"
-                    (focus)="borrowerLookupDropdownOpen.set(true)"
-                    (blur)="borrowerLookupDropdownOpen.set(false)" />
-                  @if (borrowerLookupDropdownOpen()) {
-                    <div class="admin-combobox-options">
-                      @for (student of filteredBorrowerLookupStudents(); track student.id) {
-                        <button type="button" class="admin-combobox-option" (mousedown)="$event.preventDefault()" (click)="selectBorrowerLookupStudent(student)">
-                          <span>{{ student.name }} {{ student.surname }}</span>
-                          <span class="admin-combobox-option-meta">{{ student.email }}</span>
-                        </button>
-                      } @empty {
-                        <div class="admin-combobox-empty">No learners match.</div>
-                      }
-                    </div>
-                  }
-                </label>
+                <div class="admin-edit-form">
+                  <label class="admin-edit-form-span-2 admin-combobox-field">
+                    Learner
+                    <input
+                      type="text"
+                      class="admin-combobox-input"
+                      autocomplete="off"
+                      placeholder="Type a name, surname, or email…"
+                      [value]="borrowerLookupSearchTerm()"
+                      (input)="onBorrowerLookupSearchInput($any($event.target).value)"
+                      (focus)="borrowerLookupDropdownOpen.set(true)"
+                      (blur)="borrowerLookupDropdownOpen.set(false)" />
+                    @if (borrowerLookupDropdownOpen()) {
+                      <div class="admin-combobox-options">
+                        @for (student of filteredBorrowerLookupStudents(); track student.id) {
+                          <button type="button" class="admin-combobox-option" (mousedown)="$event.preventDefault()" (click)="selectBorrowerLookupStudent(student)">
+                            <span>{{ student.name }} {{ student.surname }}</span>
+                            <span class="admin-combobox-option-meta">{{ student.email }}</span>
+                          </button>
+                        } @empty {
+                          <div class="admin-combobox-empty">No learners match.</div>
+                        }
+                      </div>
+                    }
+                  </label>
+                </div>
 
                 @if (borrowerLookupStudentId()) {
                   <div class="borrower-lookup-block">
