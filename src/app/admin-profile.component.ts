@@ -6954,23 +6954,29 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       }
                     </select>
                   </label>
-                  <label>
-                    Search learner
-                    <input
-                      type="search"
-                      class="admin-inline-search"
-                      placeholder="Search by name, surname, or email…"
-                      [value]="checkoutStudentSearchTerm()"
-                      (input)="checkoutStudentSearchTerm.set($any($event.target).value)" />
-                  </label>
-                  <label>
+                  <label class="admin-combobox-field">
                     Learner
-                    <select [formControl]="checkoutStudentIdControl">
-                      <option value="" disabled>-- Select a learner --</option>
-                      @for (student of filteredCheckoutStudents(); track student.id) {
-                        <option [value]="student.id">{{ student.name }} {{ student.surname }}</option>
-                      }
-                    </select>
+                    <input
+                      type="text"
+                      class="admin-combobox-input"
+                      autocomplete="off"
+                      placeholder="Type a name, surname, or email…"
+                      [value]="checkoutStudentSearchTerm()"
+                      (input)="onCheckoutStudentInput($any($event.target).value)"
+                      (focus)="checkoutStudentDropdownOpen.set(true)"
+                      (blur)="checkoutStudentDropdownOpen.set(false)" />
+                    @if (checkoutStudentDropdownOpen()) {
+                      <div class="admin-combobox-options">
+                        @for (student of filteredCheckoutStudents(); track student.id) {
+                          <button type="button" class="admin-combobox-option" (mousedown)="$event.preventDefault()" (click)="selectCheckoutStudent(student)">
+                            <span>{{ student.name }} {{ student.surname }}</span>
+                            <span class="admin-combobox-option-meta">{{ student.email }}</span>
+                          </button>
+                        } @empty {
+                          <div class="admin-combobox-empty">No learners match.</div>
+                        }
+                      </div>
+                    }
                   </label>
                   <label>
                     Due Date
@@ -13963,6 +13969,65 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
       border-radius: 10px;
       font: inherit;
       color: #0f172a;
+    }
+
+    .admin-combobox-field {
+      position: relative;
+    }
+
+    .admin-combobox-options {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      z-index: 20;
+      margin-top: 0.3rem;
+      max-height: 14rem;
+      overflow-y: auto;
+      background: #fff;
+      border: 1px solid rgba(148, 163, 184, 0.32);
+      border-radius: 10px;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+    }
+
+    .admin-combobox-option {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      width: 100%;
+      padding: 0.55rem 0.75rem;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+      text-align: left;
+      cursor: pointer;
+      font: inherit;
+      color: #173446;
+      text-transform: none;
+      letter-spacing: normal;
+    }
+
+    .admin-combobox-option:last-child {
+      border-bottom: none;
+    }
+
+    .admin-combobox-option:hover,
+    .admin-combobox-option:focus {
+      background: rgba(56, 189, 248, 0.12);
+    }
+
+    .admin-combobox-option-meta {
+      color: #64748b;
+      font-size: 0.78rem;
+      text-transform: none;
+      letter-spacing: normal;
+    }
+
+    .admin-combobox-empty {
+      padding: 0.6rem 0.75rem;
+      color: #64748b;
+      font-size: 0.82rem;
     }
 
     .borrower-lookup-summary {
@@ -21728,6 +21793,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly checkoutError = signal('');
   readonly activeLibraryCheckouts = computed(() => this.managerData.libraryCheckouts().filter((checkout) => checkout.status === 'checked-out'));
   readonly checkoutStudentSearchTerm = signal('');
+  readonly checkoutStudentDropdownOpen = signal(false);
   readonly filteredCheckoutStudents = computed(() => {
     const query = this.checkoutStudentSearchTerm().trim().toLowerCase();
     const students = this.managerData.students();
@@ -24246,6 +24312,20 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     return resource ? this.libraryAvailableCopies(resource) : 0;
   }
 
+  onCheckoutStudentInput(value: string) {
+    this.checkoutStudentSearchTerm.set(value);
+    this.checkoutStudentDropdownOpen.set(true);
+    // Require an explicit pick from the dropdown — editing the text invalidates any prior
+    // selection rather than silently keeping a stale studentId that no longer matches it.
+    this.checkoutStudentIdControl.setValue('');
+  }
+
+  selectCheckoutStudent(student: { id: string; name: string; surname: string }) {
+    this.checkoutStudentIdControl.setValue(student.id);
+    this.checkoutStudentSearchTerm.set(`${student.name} ${student.surname}`.trim());
+    this.checkoutStudentDropdownOpen.set(false);
+  }
+
   async submitLibraryCheckout() {
     if (this.checkoutBookIdControl.invalid || this.checkoutStudentIdControl.invalid || this.checkoutDueDateControl.invalid || this.checkingOutBook()) {
       this.checkoutBookIdControl.markAsTouched();
@@ -24264,6 +24344,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       }));
       this.checkoutBookIdControl.reset('');
       this.checkoutStudentIdControl.reset('');
+      this.checkoutStudentSearchTerm.set('');
       this.checkoutDueDateControl.reset(this.libraryDateString(14));
     } catch (error: any) {
       this.checkoutError.set(error?.error?.message || 'Could not check out this book. Please check your connection and try again.');
