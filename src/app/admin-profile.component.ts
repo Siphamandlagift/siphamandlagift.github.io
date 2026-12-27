@@ -7101,14 +7101,29 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   <p class="eyebrow">Borrower Lookup</p>
                 </div>
 
-                <label class="admin-edit-form-span-2">
+                <label class="admin-edit-form-span-2 admin-combobox-field">
                   Learner
-                  <select [value]="borrowerLookupStudentId()" (change)="onBorrowerLookupStudentChange($event)">
-                    <option value="">-- Select a learner --</option>
-                    @for (student of managerData.students(); track student.id) {
-                      <option [value]="student.id">{{ student.name }} {{ student.surname }}</option>
-                    }
-                  </select>
+                  <input
+                    type="text"
+                    class="admin-combobox-input"
+                    autocomplete="off"
+                    placeholder="Type a name, surname, or email…"
+                    [value]="borrowerLookupSearchTerm()"
+                    (input)="onBorrowerLookupSearchInput($any($event.target).value)"
+                    (focus)="borrowerLookupDropdownOpen.set(true)"
+                    (blur)="borrowerLookupDropdownOpen.set(false)" />
+                  @if (borrowerLookupDropdownOpen()) {
+                    <div class="admin-combobox-options">
+                      @for (student of filteredBorrowerLookupStudents(); track student.id) {
+                        <button type="button" class="admin-combobox-option" (mousedown)="$event.preventDefault()" (click)="selectBorrowerLookupStudent(student)">
+                          <span>{{ student.name }} {{ student.surname }}</span>
+                          <span class="admin-combobox-option-meta">{{ student.email }}</span>
+                        </button>
+                      } @empty {
+                        <div class="admin-combobox-empty">No learners match.</div>
+                      }
+                    </div>
+                  }
                 </label>
 
                 @if (borrowerLookupStudentId()) {
@@ -22017,6 +22032,16 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       .filter((checkout) => checkout.studentId === studentId && checkout.fineStatus === 'owed')
       .reduce((total, checkout) => total + checkout.fineAmount, 0);
   });
+  readonly borrowerLookupSearchTerm = signal('');
+  readonly borrowerLookupDropdownOpen = signal(false);
+  readonly filteredBorrowerLookupStudents = computed(() => {
+    const query = this.borrowerLookupSearchTerm().trim().toLowerCase();
+    const students = this.managerData.students();
+    if (!query) {
+      return students;
+    }
+    return students.filter((student) => `${student.name} ${student.surname} ${student.email}`.toLowerCase().includes(query));
+  });
 
   // Interlibrary loans — the one deliberate, narrow exception to this app's per-company data
   // isolation (see InterlibraryLoanRequestRecord's own comment). Results/requests are plain
@@ -24651,8 +24676,16 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
   }
 
-  onBorrowerLookupStudentChange(event: Event) {
-    this.borrowerLookupStudentId.set((event.target as HTMLSelectElement).value);
+  onBorrowerLookupSearchInput(value: string) {
+    this.borrowerLookupSearchTerm.set(value);
+    this.borrowerLookupDropdownOpen.set(true);
+    this.borrowerLookupStudentId.set('');
+  }
+
+  selectBorrowerLookupStudent(student: { id: string; name: string; surname: string }) {
+    this.borrowerLookupStudentId.set(student.id);
+    this.borrowerLookupSearchTerm.set(`${student.name} ${student.surname}`.trim());
+    this.borrowerLookupDropdownOpen.set(false);
   }
 
   onLibraryCatalogSearchInput(event: Event) {
