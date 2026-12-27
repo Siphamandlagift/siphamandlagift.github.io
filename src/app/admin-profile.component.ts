@@ -6986,25 +6986,53 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                 </div>
 
                 <div class="admin-edit-form">
-                  <label>
+                  <label class="admin-combobox-field">
                     Book
-                    <select [formControl]="holdBookIdControl">
-                      <option value="" disabled>-- Select a book --</option>
-                      @for (book of managerData.libraryResources(); track book.id) {
-                        @if (book.type === 'book') {
-                          <option [value]="book.id">{{ book.title }}</option>
+                    <input
+                      type="text"
+                      class="admin-combobox-input"
+                      autocomplete="off"
+                      placeholder="Type a title or author…"
+                      [value]="holdBookSearchTerm()"
+                      (input)="onHoldBookInput($any($event.target).value)"
+                      (focus)="holdBookDropdownOpen.set(true)"
+                      (blur)="holdBookDropdownOpen.set(false)" />
+                    @if (holdBookDropdownOpen()) {
+                      <div class="admin-combobox-options">
+                        @for (book of filteredHoldBooks(); track book.id) {
+                          <button type="button" class="admin-combobox-option" (mousedown)="$event.preventDefault()" (click)="selectHoldBook(book)">
+                            <span>{{ book.title }}</span>
+                            <span class="admin-combobox-option-meta">{{ libraryAvailableCopies(book) }} available</span>
+                          </button>
+                        } @empty {
+                          <div class="admin-combobox-empty">No books match.</div>
                         }
-                      }
-                    </select>
+                      </div>
+                    }
                   </label>
-                  <label>
+                  <label class="admin-combobox-field">
                     Learner
-                    <select [formControl]="holdStudentIdControl">
-                      <option value="" disabled>-- Select a learner --</option>
-                      @for (student of managerData.students(); track student.id) {
-                        <option [value]="student.id">{{ student.name }} {{ student.surname }}</option>
-                      }
-                    </select>
+                    <input
+                      type="text"
+                      class="admin-combobox-input"
+                      autocomplete="off"
+                      placeholder="Type a name, surname, or email…"
+                      [value]="holdStudentSearchTerm()"
+                      (input)="onHoldStudentInput($any($event.target).value)"
+                      (focus)="holdStudentDropdownOpen.set(true)"
+                      (blur)="holdStudentDropdownOpen.set(false)" />
+                    @if (holdStudentDropdownOpen()) {
+                      <div class="admin-combobox-options">
+                        @for (student of filteredHoldStudents(); track student.id) {
+                          <button type="button" class="admin-combobox-option" (mousedown)="$event.preventDefault()" (click)="selectHoldStudent(student)">
+                            <span>{{ student.name }} {{ student.surname }}</span>
+                            <span class="admin-combobox-option-meta">{{ student.email }}</span>
+                          </button>
+                        } @empty {
+                          <div class="admin-combobox-empty">No learners match.</div>
+                        }
+                      </div>
+                    }
                   </label>
 
                   @if (holdError()) {
@@ -7018,6 +7046,16 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
 
+                <div class="admin-toolbar">
+                  <p class="eyebrow">Pending holds</p>
+                  <input
+                    type="search"
+                    class="admin-inline-search"
+                    placeholder="Search by learner name or email…"
+                    [value]="holdsListStudentSearchTerm()"
+                    (input)="holdsListStudentSearchTerm.set($any($event.target).value)" />
+                </div>
+
                 <div class="training-provider-table-wrap">
                   <div class="training-provider-row library-checkout-row training-provider-table-head">
                     <span>Book</span>
@@ -7027,7 +7065,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
 
                   <div class="training-provider-list">
-                  @for (hold of pendingLibraryHolds(); track hold.id) {
+                  @for (hold of filteredPendingLibraryHolds(); track hold.id) {
                     <article class="training-provider-row library-checkout-row">
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Book</div>
@@ -7050,7 +7088,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       </div>
                     </article>
                   } @empty {
-                    <div class="admin-empty-state">No pending holds.</div>
+                    <div class="admin-empty-state">{{ holdsListStudentSearchTerm().trim() ? 'No pending holds match that search.' : 'No pending holds.' }}</div>
                   }
                   </div>
                 </div>
@@ -21919,6 +21957,35 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly creatingHold = signal(false);
   readonly holdError = signal('');
   readonly pendingLibraryHolds = computed(() => this.managerData.libraryHolds().filter((hold) => hold.status === 'pending'));
+  readonly holdBookSearchTerm = signal('');
+  readonly holdBookDropdownOpen = signal(false);
+  readonly filteredHoldBooks = computed(() => {
+    const query = this.holdBookSearchTerm().trim().toLowerCase();
+    const books = this.managerData.libraryResources().filter((resource) => resource.type === 'book');
+    if (!query) {
+      return books;
+    }
+    return books.filter((book) => `${book.title} ${book.author}`.toLowerCase().includes(query));
+  });
+  readonly holdStudentSearchTerm = signal('');
+  readonly holdStudentDropdownOpen = signal(false);
+  readonly filteredHoldStudents = computed(() => {
+    const query = this.holdStudentSearchTerm().trim().toLowerCase();
+    const students = this.managerData.students();
+    if (!query) {
+      return students;
+    }
+    return students.filter((student) => `${student.name} ${student.surname} ${student.email}`.toLowerCase().includes(query));
+  });
+  readonly holdsListStudentSearchTerm = signal('');
+  readonly filteredPendingLibraryHolds = computed(() => {
+    const query = this.holdsListStudentSearchTerm().trim().toLowerCase();
+    const holds = this.pendingLibraryHolds();
+    if (!query) {
+      return holds;
+    }
+    return holds.filter((hold) => this.libraryStudentName(hold.studentId).toLowerCase().includes(query));
+  });
 
   // Circulation and user services: fines (deliberately manual, see LibraryCheckoutRecord's own
   // comment) — edited through this one small modal rather than an inline-expand row, same
@@ -24517,6 +24584,30 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
   }
 
+  onHoldBookInput(value: string) {
+    this.holdBookSearchTerm.set(value);
+    this.holdBookDropdownOpen.set(true);
+    this.holdBookIdControl.setValue('');
+  }
+
+  selectHoldBook(book: LibraryResourceRecord) {
+    this.holdBookIdControl.setValue(book.id);
+    this.holdBookSearchTerm.set(book.title);
+    this.holdBookDropdownOpen.set(false);
+  }
+
+  onHoldStudentInput(value: string) {
+    this.holdStudentSearchTerm.set(value);
+    this.holdStudentDropdownOpen.set(true);
+    this.holdStudentIdControl.setValue('');
+  }
+
+  selectHoldStudent(student: { id: string; name: string; surname: string }) {
+    this.holdStudentIdControl.setValue(student.id);
+    this.holdStudentSearchTerm.set(`${student.name} ${student.surname}`.trim());
+    this.holdStudentDropdownOpen.set(false);
+  }
+
   async submitCreateLibraryHold() {
     if (this.holdBookIdControl.invalid || this.holdStudentIdControl.invalid || this.creatingHold()) {
       this.holdBookIdControl.markAsTouched();
@@ -24529,7 +24620,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     try {
       await firstValueFrom(this.managerData.createLibraryHold({ bookId: this.holdBookIdControl.value, studentId: this.holdStudentIdControl.value }));
       this.holdBookIdControl.reset('');
+      this.holdBookSearchTerm.set('');
       this.holdStudentIdControl.reset('');
+      this.holdStudentSearchTerm.set('');
     } catch (error: any) {
       this.holdError.set(error?.error?.message || 'Could not create this hold. Please check your connection and try again.');
     } finally {
