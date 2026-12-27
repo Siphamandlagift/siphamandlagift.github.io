@@ -555,6 +555,11 @@ export type LibraryResourceRecord = {
   // Where this item is physically shelved (e.g. "Main Library, Shelf B3") — only ever set for a
   // 'book'; shown to students alongside the available-copies count on the catalog search card.
   location: string;
+  // One of the fixed LIBRARY_GENRES (e.g. "Romance", "Science Fiction") — drives both the
+  // student's interest picker (see student-profile.component.ts's libraryInterestOptions) and
+  // "suggest a book for me". Distinct from classification below, which is a bibliographic
+  // code/subject heading, not a reader-facing genre.
+  genre: string;
   // Cataloguing fields — a simplified bibliographic set (ISBN/ISSN, publisher, publication year,
   // edition, classification/subject), all free text/optional. isbn doubles as ISSN.
   isbn: string;
@@ -859,6 +864,20 @@ export const LIBRARY_LOCATIONS: readonly string[] = [
   'Vereeniging', 'Vredenburg', 'Vredendal', 'Vryburg', 'Vryheid', 'Warner Beach', 'Waterkloof',
   'Waterval Boven', 'Welkom', 'Wellington', 'Welverdiend', 'Westonaria', 'Westville', 'Winterveld',
   'Witbank', 'Wolwekraal', 'Worcester', 'Zebediela',
+];
+
+// The fixed set of genres/topics a resource's genre can be set to — same "fixed list, not free
+// text" reasoning as LIBRARY_LOCATIONS above: free text would let the same genre get spelled
+// differently across resources ("Sci-Fi" vs "Science Fiction"), fragmenting both the student's
+// interest picker (see LibraryResourceRecord.genre/student-profile.component.ts's
+// libraryInterestOptions) and the "suggest a book for me" matching that reads off it.
+export const LIBRARY_GENRES: readonly string[] = [
+  'Adventure', 'Art & Design', 'Biography & Memoir', 'Business & Finance', "Children's",
+  'Classic Literature', 'Comedy', 'Cooking & Food', 'Drama', 'Education & Reference', 'Fantasy',
+  'General Fiction', 'Health & Wellness', 'Historical Fiction', 'History', 'Horror', 'Mystery',
+  'Non-Fiction', 'Philosophy', 'Poetry', 'Politics & Society', 'Religion & Spirituality', 'Romance',
+  'Science', 'Science Fiction', 'Self-Help', 'Technology', 'Thriller', 'Travel', 'True Crime',
+  'Young Adult',
 ];
 
 export type LibraryItemCopyCondition = 'good' | 'damaged' | 'lost' | 'disposed';

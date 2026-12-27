@@ -4641,8 +4641,9 @@ export class LmsRepository {
     const title = input.title.trim();
     const author = input.author.trim();
     const language = input.language.trim();
+    const genre = input.genre.trim();
     const typeFields = this.normalizeLibraryResourceFields(input);
-    if (!title || !author || !language || !typeFields) {
+    if (!title || !author || !language || !genre || !typeFields) {
       return null;
     }
 
@@ -4658,6 +4659,7 @@ export class LmsRepository {
       title,
       author,
       language,
+      genre,
       ...typeFields,
       isbn: input.isbn.trim(),
       publisher: input.publisher.trim(),
@@ -4683,8 +4685,9 @@ export class LmsRepository {
     const title = input.title.trim();
     const author = input.author.trim();
     const language = input.language.trim();
+    const genre = input.genre.trim();
     const typeFields = this.normalizeLibraryResourceFields(input);
-    if (!title || !author || !language || !typeFields) {
+    if (!title || !author || !language || !genre || !typeFields) {
       return null;
     }
 
@@ -4713,6 +4716,7 @@ export class LmsRepository {
       title,
       author,
       language,
+      genre,
       ...typeFields,
       isbn: input.isbn.trim(),
       publisher: input.publisher.trim(),

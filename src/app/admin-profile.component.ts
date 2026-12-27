@@ -64,6 +64,7 @@ import {
   LibraryItemCopyRecord,
   LibraryItemCopyCondition,
   LIBRARY_LOCATIONS,
+  LIBRARY_GENRES,
   LibraryStockTakeRecord,
   LibraryStockTakeEntryRecord,
   LibraryStockTakeEntryResult,
@@ -573,6 +574,7 @@ type LibraryResourceFormControls = {
   title: FormControl<string>;
   author: FormControl<string>;
   language: FormControl<string>;
+  genre: FormControl<string>;
   totalCopies: FormControl<number>;
   link: FormControl<string>;
   location: FormControl<string>;
@@ -704,6 +706,15 @@ const LIBRARY_LOCATION_SET = new Set(LIBRARY_LOCATIONS);
 function libraryLocationValidator(control: AbstractControl): ValidationErrors | null {
   const value = (control.value ?? '').trim();
   return !value || LIBRARY_LOCATION_SET.has(value) ? null : { invalidLibraryLocation: true };
+}
+
+// A resource's genre must be one of the fixed LIBRARY_GENRES — same "fixed list, not free text"
+// reasoning as libraryLocationValidator above, so the student's interest picker never ends up with
+// near-duplicate genres spelled differently.
+const LIBRARY_GENRE_SET = new Set(LIBRARY_GENRES);
+function libraryGenreValidator(control: AbstractControl): ValidationErrors | null {
+  const value = (control.value ?? '').trim();
+  return !value || LIBRARY_GENRE_SET.has(value) ? null : { invalidLibraryGenre: true };
 }
 
 @Component({
@@ -6824,6 +6835,7 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Type</div>
                         <span class="provider-status-pill provider-status-pill-active">{{ libraryResourceTypeLabel(resource.type) }}</span>
+                        <span class="admin-genre-tag" *ngIf="resource.genre">{{ resource.genre }}</span>
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Language</div>
@@ -8895,6 +8907,18 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
               <label>
                 Language
                 <input type="text" [formControl]="form.controls.language" placeholder="e.g. English, isiZulu, Afrikaans" />
+              </label>
+              <label>
+                Genre
+                <input type="text" [formControl]="form.controls.genre" list="library-genre-options" placeholder="e.g. Romance, Comedy, Science Fiction" />
+                @if (form.controls.genre.errors?.['invalidLibraryGenre'] && form.controls.genre.touched) {
+                  <span class="field-error">Pick a genre from the list.</span>
+                }
+                <datalist id="library-genre-options">
+                  @for (genre of libraryGenreOptions; track genre) {
+                    <option [value]="genre"></option>
+                  }
+                </datalist>
               </label>
               @if (form.controls.type.value === 'book') {
                 <label>
@@ -14060,6 +14084,13 @@ function libraryLocationValidator(control: AbstractControl): ValidationErrors | 
     .provider-status-pill-expired { background: rgba(239, 68, 68, 0.12); color: #b91c1c; }
     .provider-status-pill-pending { background: #fff7ed; color: #c2410c; }
     .provider-status-pill-not-required { background: #f1f5f9; color: #64748b; }
+
+    .admin-genre-tag {
+      display: block;
+      margin-top: 0.3rem;
+      font-size: 0.78rem;
+      color: #64748b;
+    }
 
     .admin-edit-form-span-2 {
       grid-column: 1 / -1;
@@ -23739,6 +23770,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       author: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       language: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+      genre: new FormControl('', { nonNullable: true, validators: [Validators.required, libraryGenreValidator] }),
       totalCopies: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
       link: new FormControl('', { nonNullable: true }),
       location: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
@@ -23779,6 +23811,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       title: value.title,
       author: value.author,
       language: value.language,
+      genre: value.genre.trim(),
       totalCopies: value.type === 'book' ? Number(value.totalCopies) : null,
       link: value.type === 'book' ? null : value.link.trim(),
       location: value.type === 'book' ? value.location.trim() : '',
@@ -23794,7 +23827,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   openAddLibraryResourceForm() {
     this.addLibraryResourceForm.reset({
-      type: 'book', title: '', author: '', language: '', totalCopies: 1, link: '', location: '',
+      type: 'book', title: '', author: '', language: '', genre: '', totalCopies: 1, link: '', location: '',
       isbn: '', publisher: '', publicationYear: null, edition: '', classification: '', barcode: '',
       shareableForInterlibraryLoan: false,
     });
@@ -23829,9 +23862,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   private getLibraryBulkUploadTemplateRows() {
     return [
-      ['Type', 'Title', 'Author', 'Language', 'Total Copies', 'Link', 'Location', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode', 'Shareable For Interlibrary Loan'],
-      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', '3', '', 'Main Library, Shelf B3', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
-      ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', '', ''],
+      ['Type', 'Title', 'Author', 'Language', 'Genre', 'Total Copies', 'Link', 'Location', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode', 'Shareable For Interlibrary Loan'],
+      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', 'Health & Wellness', '3', '', 'Main Library, Shelf B3', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
+      ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', 'Education & Reference', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', '', ''],
     ];
   }
 
@@ -23959,10 +23992,10 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
 
     const headers = rawRows[0].map((header) => this.normalizeLibraryResourceCsvHeader(header));
-    const requiredHeaders = ['type', 'title', 'author', 'language'];
+    const requiredHeaders = ['type', 'title', 'author', 'language', 'genre'];
 
     if (requiredHeaders.some((header) => !headers.includes(header))) {
-      throw new Error('The upload file is missing one or more required fields: Type, Title, Author, Language.');
+      throw new Error('The upload file is missing one or more required fields: Type, Title, Author, Language, Genre.');
     }
 
     const rows: Array<{ lineNumber: number; row: LibraryResourceInput }> = [];
@@ -23996,10 +24029,15 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     const title = (record.get('title') ?? '').trim();
     const author = (record.get('author') ?? '').trim();
     const language = (record.get('language') ?? '').trim();
+    const genre = (record.get('genre') ?? '').trim();
     const rawType = (record.get('type') ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');
 
-    if (!title || !author || !language || !rawType) {
-      return { lineNumber, message: 'Type, Title, Author and Language are required.' };
+    if (!title || !author || !language || !genre || !rawType) {
+      return { lineNumber, message: 'Type, Title, Author, Language and Genre are required.' };
+    }
+
+    if (!LIBRARY_GENRE_SET.has(genre)) {
+      return { lineNumber, message: `Genre must be one of: ${LIBRARY_GENRES.join(', ')}.` };
     }
 
     const type: LibraryResourceType | null = rawType === 'book'
@@ -24056,6 +24094,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       title,
       author,
       language,
+      genre,
       totalCopies,
       link,
       location,
@@ -24075,6 +24114,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       title: resource.title,
       author: resource.author,
       language: resource.language,
+      genre: resource.genre ?? '',
       totalCopies: resource.totalCopies ?? 1,
       link: resource.link ?? '',
       location: resource.location ?? '',
@@ -25651,6 +25691,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   // ── Catalog: item copies (location/condition) ─────────────────────────
   readonly libraryLocationOptions = LIBRARY_LOCATIONS;
+  readonly libraryGenreOptions = LIBRARY_GENRES;
 
   private createLibraryItemCopyForm(): LibraryItemCopyFormGroup {
     return new FormGroup<LibraryItemCopyFormControls>({

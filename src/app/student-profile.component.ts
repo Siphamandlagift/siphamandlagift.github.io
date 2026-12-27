@@ -1611,6 +1611,16 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                     {{ interest }}
                   </button>
                 </div>
+                <button type="button" class="library-suggest-btn" (click)="suggestLibraryBookForMe()">Suggest a book for me</button>
+              </div>
+
+              <div class="library-suggested-book" *ngIf="suggestedLibraryBook() as suggestion">
+                <div class="library-suggested-book-header">
+                  <p class="eyebrow">Suggested for you</p>
+                  <button type="button" class="library-inline-dismiss" (click)="dismissSuggestedLibraryBook()" aria-label="Dismiss suggestion">✕</button>
+                </div>
+                <ng-container *ngTemplateOutlet="libraryCatalogCard; context: { $implicit: suggestion }"></ng-container>
+                <button type="button" class="library-discovery-search-btn" (click)="suggestLibraryBookForMe()">Suggest another</button>
               </div>
 
               <div class="library-discovery-filters">
@@ -3776,6 +3786,47 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
       color: #fff;
     }
 
+    .library-suggest-btn {
+      margin-top: 0.75rem;
+      border: none;
+      border-radius: 10px;
+      background: #4338ca;
+      color: #fff;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 0.5rem 0.9rem;
+      cursor: pointer;
+    }
+
+    .library-suggest-btn:hover {
+      background: #3730a3;
+    }
+
+    .library-suggested-book {
+      margin: 0 0 1.25rem;
+      padding: 1rem;
+      border-radius: 12px;
+      background: #fffbeb;
+      border: 1px solid rgba(217, 119, 6, 0.25);
+    }
+
+    .library-suggested-book-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.4rem;
+    }
+
+    .library-inline-dismiss {
+      border: none;
+      background: transparent;
+      color: #92400e;
+      cursor: pointer;
+      font-size: 0.9rem;
+      line-height: 1;
+      padding: 0.2rem;
+    }
+
     .library-discovery-card-header {
       display: flex;
       align-items: flex-start;
@@ -5718,13 +5769,13 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     return Array.from(languages).sort((left, right) => left.localeCompare(right));
   });
 
-  // Topics derived straight from the catalog's own classification/subject field (see
-  // LibraryResourceRecord.classification) — never an invented fixed taxonomy, so a student is
-  // never offered a topic nothing in their library actually has.
+  // Topics derived straight from the catalog's own genre field (see LibraryResourceRecord.genre,
+  // picked by the admin from the fixed LIBRARY_GENRES list when cataloguing a resource) — only
+  // ever offers a genre something in this library's own catalog actually has.
   readonly libraryInterestOptions = computed(() => {
     const values = new Set(
       this.managerData.libraryResources()
-        .map((resource) => resource.classification.trim())
+        .map((resource) => resource.genre.trim())
         .filter((value) => value.length > 0),
     );
     return Array.from(values).sort((left, right) => left.localeCompare(right));
@@ -5814,14 +5865,14 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   // unrelated query (e.g. a misspelled topic nobody has) would wrongly keep showing interest-tagged
   // items with zero actual relevance to what was typed.
   private scoreLibrarySearchable(
-    fields: { title: string; author: string; classification: string; description: string },
+    fields: { title: string; author: string; genre: string; description: string },
     queryTokens: string[],
     interests: string[],
   ): number {
     let textScore = 0;
     const weightedFields: Array<[string, number]> = [
       [fields.title, 3],
-      [fields.classification, 2],
+      [fields.genre, 2],
       [fields.author, 1.5],
       [fields.description, 1],
     ];
@@ -5838,12 +5889,15 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       return 0;
     }
 
+    // Exact match against genre, not a substring one — genre is one of the fixed LIBRARY_GENRES,
+    // and several of those are prefixes of one another (e.g. "Science" vs "Science Fiction"), so
+    // a substring check would wrongly boost a "Science" interest for every Science Fiction title.
     const matchesInterest = interests.some((interest) => {
       const normalized = interest.trim().toLowerCase();
       if (!normalized) {
         return false;
       }
-      return fields.classification.toLowerCase().includes(normalized) || fields.title.toLowerCase().includes(normalized);
+      return fields.genre.toLowerCase() === normalized || fields.title.toLowerCase().includes(normalized);
     });
 
     return textScore + (matchesInterest ? 5 : 0);
@@ -5915,7 +5969,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .map((resource) => ({
         resource,
         score: this.scoreLibrarySearchable(
-          { title: resource.title, author: resource.author, classification: resource.classification, description: '' },
+          { title: resource.title, author: resource.author, genre: resource.genre, description: '' },
           queryTokens,
           interests,
         ),
@@ -5952,7 +6006,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .map((item) => ({
         item,
         score: this.scoreLibrarySearchable(
-          { title: item.title, author: '', classification: '', description: item.description },
+          { title: item.title, author: '', genre: '', description: item.description },
           queryTokens,
           interests,
         ),
@@ -5977,7 +6031,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .map((resource) => ({
         resource,
         score: this.scoreLibrarySearchable(
-          { title: resource.title, author: resource.author, classification: resource.classification, description: '' },
+          { title: resource.title, author: resource.author, genre: resource.genre, description: '' },
           [],
           interests,
         ),
@@ -5999,7 +6053,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .map((item) => ({
         item,
         score: this.scoreLibrarySearchable(
-          { title: item.title, author: '', classification: '', description: item.description },
+          { title: item.title, author: '', genre: '', description: item.description },
           [],
           interests,
         ),
@@ -6009,6 +6063,42 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
       .slice(0, 6)
       .map((entry) => entry.item);
   });
+
+  readonly suggestedLibraryBook = signal<LibraryResourceRecord | null>(null);
+
+  // A single, explicit "surprise me" pick, distinct from the passive "Recommended for you" row
+  // above — prefers a book matching one of the student's chosen interests (exact genre match,
+  // same reasoning as scoreLibrarySearchable), falls back to the whole catalog if no interests are
+  // picked or none match, and prefers a copy that's actually available right now. Picks randomly
+  // within whichever pool applies (and avoids repeating the last pick when there's more than one
+  // option) so "Suggest another" feels like a genuinely different suggestion each time.
+  suggestLibraryBookForMe() {
+    const books = this.managerData.libraryResources().filter((resource) => resource.type === 'book');
+    const interests = this.selectedLibraryInterests();
+
+    let pool = interests.length
+      ? books.filter((book) => interests.some((interest) => book.genre.trim().toLowerCase() === interest.trim().toLowerCase()))
+      : books;
+    if (!pool.length) {
+      pool = books;
+    }
+    if (!pool.length) {
+      this.suggestedLibraryBook.set(null);
+      return;
+    }
+
+    const available = pool.filter((book) => this.libraryResourceAvailableCopies(book) > 0);
+    const finalPool = available.length ? available : pool;
+
+    const previous = this.suggestedLibraryBook();
+    const choices = finalPool.length > 1 && previous ? finalPool.filter((book) => book.id !== previous.id) : finalPool;
+
+    this.suggestedLibraryBook.set(choices[Math.floor(Math.random() * choices.length)]);
+  }
+
+  dismissSuggestedLibraryBook() {
+    this.suggestedLibraryBook.set(null);
+  }
 
   onLibraryDiscoverySearchInput(event: Event) {
     this.libraryDiscoverySearchQuery.set((event.target as HTMLInputElement).value);

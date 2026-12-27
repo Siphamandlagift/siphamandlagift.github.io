@@ -695,6 +695,12 @@ export type LibraryResourceRecord = {
   // optional per-copy LibraryItemCopyRecord.location (that one is for finer multi-branch/city
   // inventory tracking) — simpler, and always present the moment a resource is added.
   location: string;
+  // One of the fixed LIBRARY_GENRES (e.g. "Romance", "Science Fiction") the admin picks when
+  // cataloguing this resource — drives the student's interest picker and "suggest a book for me"
+  // (see libraryInterestOptions/recommendedLibraryResources client-side). Required for every type,
+  // unlike location above. Distinct from classification below: that's a bibliographic code/subject
+  // heading (e.g. a Dewey number), not a reader-facing genre a student would recognise or pick.
+  genre: string;
   // Cataloguing fields below — a simplified bibliographic set (ISBN/ISSN, publisher, publication
   // year, edition, classification/subject) inspired by standard library description, not a full
   // MARC21 implementation. All free text/optional: a research paper or internal resource may
