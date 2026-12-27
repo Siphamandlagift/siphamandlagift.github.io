@@ -6716,7 +6716,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                 </div>
 
                 <div class="training-provider-table-wrap">
-                  <div class="training-provider-row library-resource-row training-provider-table-head">
+                  <div class="training-provider-row library-resource-row library-catalog-row training-provider-table-head">
                     <span>Title</span>
                     <span>Author</span>
                     <span>Type</span>
@@ -6728,7 +6728,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
                   <div class="training-provider-list">
                   @for (resource of filteredLibraryCatalog(); track resource.id) {
-                    <article class="training-provider-row library-resource-row">
+                    <article class="training-provider-row library-resource-row library-catalog-row">
                       <div class="training-provider-cell training-provider-primary">
                         <span class="training-provider-avatar" aria-hidden="true">{{ resource.title[0] }}</span>
                         <div>
@@ -6740,7 +6740,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                         <div class="admin-user-field-label">Author</div>
                         <span>{{ resource.author }}</span>
                       </div>
-                      <div class="training-provider-cell">
+                      <div class="training-provider-cell library-catalog-type-cell">
                         <div class="admin-user-field-label">Type</div>
                         <span class="provider-status-pill provider-status-pill-active">{{ libraryResourceTypeLabel(resource.type) }}</span>
                         <span class="admin-genre-tag" *ngIf="resource.genre">{{ resource.genre }}</span>
@@ -14450,6 +14450,60 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
     .library-resource-row {
       grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.9fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .library-catalog-row {
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.85fr) minmax(0, 0.75fr) minmax(0, 0.65fr) minmax(0, 0.8fr) minmax(0, 0.8fr) minmax(0, 1.2fr);
+      gap: 0.5rem;
+    }
+
+    article.library-catalog-row {
+      padding: 0.45rem 0.75rem;
+    }
+
+    .library-catalog-row .training-provider-avatar {
+      width: 1.7rem;
+      height: 1.7rem;
+      font-size: 0.72rem;
+      border-radius: 8px;
+    }
+
+    .library-catalog-row .training-provider-name {
+      font-size: 0.82rem;
+    }
+
+    .library-catalog-row .training-provider-cell {
+      font-size: 0.8rem;
+    }
+
+    .library-catalog-row .provider-status-pill {
+      font-size: 0.68rem;
+      padding: 0.15rem 0.5rem;
+    }
+
+    .library-catalog-row .admin-genre-tag {
+      margin-top: 0;
+      font-size: 0.68rem;
+    }
+
+    .library-catalog-row .admin-user-actions {
+      gap: 0.3rem;
+      flex-wrap: nowrap;
+    }
+
+    .library-catalog-row .admin-user-actions .admin-inline-btn {
+      padding: 0.25rem 0.5rem;
+      font-size: 0.68rem;
+      min-height: 1.5rem;
+    }
+
+    @media (min-width: 721px) {
+      .library-catalog-type-cell {
+        display: flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        gap: 0.35rem;
+      }
     }
 
     .training-programme-linked-courses {
