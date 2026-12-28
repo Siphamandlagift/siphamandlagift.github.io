@@ -6786,6 +6786,12 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     placeholder="Search title, author, ISBN or barcode…"
                     [value]="libraryCatalogSearchQuery()"
                     (input)="onLibraryCatalogSearchInput($event)" />
+                  <select class="admin-inline-search" [value]="libraryCatalogBranchFilter()" (change)="libraryCatalogBranchFilter.set($any($event.target).value)">
+                    <option value="">All branches</option>
+                    @for (branch of managerData.libraryBranches(); track branch.id) {
+                      <option [value]="branch.id">{{ branch.name }}</option>
+                    }
+                  </select>
                   <button type="button" class="admin-secondary-btn" (click)="openBarcodeScanner()">Scan Barcode</button>
                   <button type="button" class="admin-secondary-btn" (click)="openAddLibraryResourceForm()">Add Resource</button>
                 </div>
@@ -22947,18 +22953,39 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly libraryStockTakeDetailError = signal('');
 
   readonly libraryCatalogSearchQuery = signal('');
+  readonly libraryCatalogBranchFilter = signal('');
   readonly filteredLibraryCatalog = computed(() => {
     const query = this.libraryCatalogSearchQuery().trim().toLowerCase();
-    if (!query) {
-      return this.managerData.libraryResources();
-    }
-    return this.managerData.libraryResources().filter((resource) =>
-      resource.title.toLowerCase().includes(query)
-      || resource.author.toLowerCase().includes(query)
-      || resource.isbn.toLowerCase().includes(query)
-      || resource.barcode.toLowerCase().includes(query),
-    );
+    const branchFilter = this.libraryCatalogBranchFilter();
+
+    return this.managerData.libraryResources().filter((resource) => {
+      if (query && !(
+        resource.title.toLowerCase().includes(query)
+        || resource.author.toLowerCase().includes(query)
+        || resource.isbn.toLowerCase().includes(query)
+        || resource.barcode.toLowerCase().includes(query)
+      )) {
+        return false;
+      }
+      if (branchFilter && !this.libraryResourceHasCopyAtBranch(resource, branchFilter)) {
+        return false;
+      }
+      return true;
+    });
   });
+
+  // Whether this resource has a copy (tracked or, lacking that, its own resource-level `location`
+  // fallback — see LibraryItemCopyRecord's own comment on why that fallback exists) at the given
+  // branch id. Any condition counts here, unlike the student discovery screen's availability
+  // count, since the admin's Branch filter is "where do copies of this live", not "can a student
+  // borrow one right now".
+  private libraryResourceHasCopyAtBranch(resource: LibraryResourceRecord, branchId: string): boolean {
+    const copies = this.managerData.libraryItemCopies().filter((copy) => copy.resourceId === resource.id);
+    if (copies.length) {
+      return copies.some((copy) => copy.location === branchId);
+    }
+    return resource.location === branchId;
+  }
 
   // Cataloguing's "read barcodes" feature (see library-barcode-scanner.component.ts) — the
   // lookup itself happens entirely client-side against the catalog already in bootstrap; there's
