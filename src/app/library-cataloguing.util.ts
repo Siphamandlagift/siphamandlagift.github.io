@@ -18,7 +18,7 @@
 //   the easiest to get wrong without a fixed term list, which is why they're the ones this app
 //   gives dropdowns for.
 // - Mapping a MARC/bibliographic record onto this app's own schema is necessarily lossy in both
-//   directions — MARC has no field for "reader-facing genre" (LIBRARY_GENRES) or "which SA city
+//   directions — MARC has no field for "reader-facing genre" (LIBRARY_GENRES) or "which branch
 //   shelves this", and this app's schema has no field for most of MARC's fixed/control fields
 //   (006/007/008 beyond language, series fields, notes fields, etc.). Import fills in a sensible
 //   default (and flags it) wherever a required field here has no real MARC equivalent, rather than

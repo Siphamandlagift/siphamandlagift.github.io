@@ -6947,7 +6947,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                 @if (libraryMarcImportIssues().length) {
                   <div class="admin-upload-issues" role="alert" aria-live="assertive">
                     <div class="admin-upload-issues-title">Import notes</div>
-                    <div class="admin-upload-issues-copy">A record still imported even with a note below — MARC has no equivalent for some of this app's required fields (genre, shelving city), so review and correct those afterwards.</div>
+                    <div class="admin-upload-issues-copy">A record still imported even with a note below — MARC has no equivalent for some of this app's required fields (genre, shelving branch), so review and correct those afterwards.</div>
 
                     <ul class="admin-upload-issues-list">
                       @for (issue of libraryMarcImportIssues(); track issue.lineNumber + issue.message) {
@@ -25097,7 +25097,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   private getLibraryBulkUploadTemplateRows() {
     return [
       ['Type', 'Title', 'Author', 'Language', 'Genre', 'Total Copies', 'Link', 'Location', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode', 'Shareable For Interlibrary Loan'],
-      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', 'Health & Wellness', '3', '', 'Johannesburg', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
+      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', 'Health & Wellness', '3', '', 'Central Library', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
       ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', 'Education & Reference', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', '', ''],
     ];
   }
@@ -27410,7 +27410,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
           const row = mapMarcRecordToImportRow(marcRecords[i], {
             genreOptions: this.libraryGenreOptions,
             defaultGenre: 'Non-Fiction',
-            defaultBookLocation: 'Johannesburg',
+            defaultBookLocation: this.managerData.libraryBranches()[0]?.id ?? '',
           });
 
           const subjectHeadingIds: string[] = [];
