@@ -100,6 +100,10 @@ import {
   LibrarySupplierRecord,
   LibraryAuthorityInput,
   LibraryAuthorityRecord,
+  LibraryBranchInput,
+  LibraryBranchRecord,
+  LibraryBranchTransferInput,
+  LibraryBranchTransferRecord,
   LibraryBudgetInput,
   LibraryBudgetRecord,
   LibraryOrderInput,
@@ -180,6 +184,8 @@ export const firestoreCollectionNames = [
   'libraryCalendarEvents',
   'libraryHelpTickets',
   'libraryAuthorities',
+  'libraryBranches',
+  'libraryBranchTransfers',
   'auditLogs',
 ] as const satisfies readonly FirestoreCollectionName[];
 
@@ -1594,6 +1600,8 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryCalendarEvents: data.libraryCalendarEvents ?? defaults.libraryCalendarEvents,
     libraryHelpTickets: data.libraryHelpTickets ?? defaults.libraryHelpTickets,
     libraryAuthorities: data.libraryAuthorities ?? defaults.libraryAuthorities,
+    libraryBranches: data.libraryBranches ?? defaults.libraryBranches,
+    libraryBranchTransfers: data.libraryBranchTransfers ?? defaults.libraryBranchTransfers,
     auditLogs: data.auditLogs ?? defaults.auditLogs,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
@@ -1864,6 +1872,8 @@ export class LmsRepository {
         libraryStockTakes: data.libraryStockTakes,
         libraryStockTakeEntries: data.libraryStockTakeEntries,
         libraryAuthorities: data.libraryAuthorities,
+        libraryBranches: data.libraryBranches,
+        libraryBranchTransfers: data.libraryBranchTransfers,
         // Administrator only — see LmsBootstrapResponse.auditLogs' own comment. A training
         // manager takes this same privileged branch but never sees another user's security
         // events.
@@ -1943,6 +1953,10 @@ export class LmsRepository {
       // comment on LmsBootstrapResponse: "a copy's location/condition isn't a student-privacy
       // concern") — this is what powers the student discovery screen's own location filter.
       libraryItemCopies: data.libraryItemCopies,
+      // Readable by every role, same as libraryItemCopies above — see LibraryBranchRecord's own
+      // comment on LmsBootstrapResponse: this is what the discovery screen's location filter now
+      // picks a branch from, instead of the old fixed city list.
+      libraryBranches: data.libraryBranches,
       // Filtered (not emptied), same reasoning as assignmentSubmissions above — a student's own
       // chat widget needs its own conversation history, never another student's.
       libraryHelpTickets: data.libraryHelpTickets.filter((ticket) => ticket.studentId === ownStudentId),
@@ -5316,6 +5330,147 @@ export class LmsRepository {
     return { status: 'deleted' };
   }
 
+  // Branch registry — same flat/ownerless shape as Authority Control above. Deleting a branch is
+  // blocked while anything still points at it (a resource's own location, or a tracked copy's)
+  // rather than silently orphaning those references, since unlike an authority link there's no
+  // sensible "just stops applying" fallback for "where is this book" once a branch name goes away.
+  async createLibraryBranch(input: LibraryBranchInput) {
+    const name = input.name.trim();
+    if (!name) {
+      return null;
+    }
+
+    const data = await this.read();
+    const branch: LibraryBranchRecord = {
+      id: `library-branch-${Date.now()}`,
+      name,
+      address: input.address.trim(),
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryBranches.push(branch);
+    await this.write(data);
+    return branch;
+  }
+
+  async updateLibraryBranch(branchId: string, input: LibraryBranchInput) {
+    const name = input.name.trim();
+    if (!name) {
+      return null;
+    }
+
+    const data = await this.read();
+    const branchIndex = data.libraryBranches.findIndex((branch) => branch.id === branchId);
+    if (branchIndex === -1) {
+      return null;
+    }
+
+    const updatedBranch: LibraryBranchRecord = {
+      ...data.libraryBranches[branchIndex],
+      name,
+      address: input.address.trim(),
+    };
+
+    data.libraryBranches[branchIndex] = updatedBranch;
+    await this.write(data);
+    return updatedBranch;
+  }
+
+  async deleteLibraryBranch(branchId: string): Promise<{ status: 'deleted' | 'not-found' | 'in-use' }> {
+    const data = await this.read();
+    if (!data.libraryBranches.some((branch) => branch.id === branchId)) {
+      return { status: 'not-found' };
+    }
+    const inUse = data.libraryResources.some((resource) => resource.location === branchId)
+      || data.libraryItemCopies.some((copy) => copy.location === branchId)
+      || data.libraryBranchTransfers.some((transfer) => transfer.status === 'requested' && (transfer.fromBranchId === branchId || transfer.toBranchId === branchId));
+    if (inUse) {
+      return { status: 'in-use' };
+    }
+
+    data.libraryBranches = data.libraryBranches.filter((branch) => branch.id !== branchId);
+    await this.write(data);
+    return { status: 'deleted' };
+  }
+
+  // Branch transfers: moving one specific tracked copy from the branch it's currently at to a
+  // different one — see LibraryBranchTransferRecord's own comment on why this never needs a
+  // second party's approval the way Interlibrary Loans does. 'requested' is the only status a
+  // transfer is ever created with; completeLibraryBranchTransfer/cancelLibraryBranchTransfer are
+  // the only two ways out of it, same two-way-door shape as every other status-transition method
+  // in this file (e.g. decideInterlibraryLoanRequest).
+  async createLibraryBranchTransfer(input: LibraryBranchTransferInput): Promise<LibraryBranchTransferRecord | { errorCode: 'copy-not-found' | 'branch-not-found' | 'same-branch' | 'transfer-already-pending' }> {
+    const data = await this.read();
+    const copy = data.libraryItemCopies.find((entry) => entry.id === input.copyId);
+    if (!copy) {
+      return { errorCode: 'copy-not-found' };
+    }
+    if (!data.libraryBranches.some((branch) => branch.id === input.toBranchId)) {
+      return { errorCode: 'branch-not-found' };
+    }
+    if (copy.location === input.toBranchId) {
+      return { errorCode: 'same-branch' };
+    }
+    if (data.libraryBranchTransfers.some((transfer) => transfer.copyId === input.copyId && transfer.status === 'requested')) {
+      return { errorCode: 'transfer-already-pending' };
+    }
+
+    const transfer: LibraryBranchTransferRecord = {
+      id: `library-branch-transfer-${Date.now()}`,
+      resourceId: copy.resourceId,
+      copyId: copy.id,
+      fromBranchId: copy.location,
+      toBranchId: input.toBranchId,
+      status: 'requested',
+      notes: input.notes.trim(),
+      requestedAt: new Date().toISOString(),
+      completedAt: null,
+    };
+
+    data.libraryBranchTransfers.push(transfer);
+    await this.write(data);
+    return transfer;
+  }
+
+  async completeLibraryBranchTransfer(transferId: string): Promise<LibraryBranchTransferRecord | { errorCode: 'not-found' | 'invalid-status' }> {
+    const data = await this.read();
+    const transferIndex = data.libraryBranchTransfers.findIndex((transfer) => transfer.id === transferId);
+    if (transferIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const transfer = data.libraryBranchTransfers[transferIndex];
+    if (transfer.status !== 'requested') {
+      return { errorCode: 'invalid-status' };
+    }
+
+    const copyIndex = data.libraryItemCopies.findIndex((copy) => copy.id === transfer.copyId);
+    if (copyIndex !== -1) {
+      data.libraryItemCopies[copyIndex] = { ...data.libraryItemCopies[copyIndex], location: transfer.toBranchId };
+    }
+
+    const updatedTransfer: LibraryBranchTransferRecord = { ...transfer, status: 'completed', completedAt: new Date().toISOString() };
+    data.libraryBranchTransfers[transferIndex] = updatedTransfer;
+    await this.write(data);
+    return updatedTransfer;
+  }
+
+  async cancelLibraryBranchTransfer(transferId: string): Promise<LibraryBranchTransferRecord | { errorCode: 'not-found' | 'invalid-status' }> {
+    const data = await this.read();
+    const transferIndex = data.libraryBranchTransfers.findIndex((transfer) => transfer.id === transferId);
+    if (transferIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const transfer = data.libraryBranchTransfers[transferIndex];
+    if (transfer.status !== 'requested') {
+      return { errorCode: 'invalid-status' };
+    }
+
+    const updatedTransfer: LibraryBranchTransferRecord = { ...transfer, status: 'cancelled' };
+    data.libraryBranchTransfers[transferIndex] = updatedTransfer;
+    await this.write(data);
+    return updatedTransfer;
+  }
+
   async createLibraryBudget(input: LibraryBudgetInput) {
     const label = input.label.trim();
     if (!label || !Number.isFinite(input.allocatedAmount) || input.allocatedAmount < 0) {
@@ -6332,6 +6487,8 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryCalendarEvents,
       libraryHelpTickets,
       libraryAuthorities,
+      libraryBranches,
+      libraryBranchTransfers,
       auditLogs,
     ] = await Promise.all([
       this.storeDocument.get(),
@@ -6369,6 +6526,8 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryCalendarEvents'),
       this.readCollection('libraryHelpTickets'),
       this.readCollection('libraryAuthorities'),
+      this.readCollection('libraryBranches'),
+      this.readCollection('libraryBranchTransfers'),
       this.readCollection('auditLogs'),
     ]);
 
@@ -6456,6 +6615,8 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryCalendarEvents,
       libraryHelpTickets,
       libraryAuthorities,
+      libraryBranches,
+      libraryBranchTransfers,
       auditLogs,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,

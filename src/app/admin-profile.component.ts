@@ -62,7 +62,6 @@ import {
   LibraryItemCopyInput,
   LibraryItemCopyRecord,
   LibraryItemCopyCondition,
-  LIBRARY_LOCATIONS,
   LIBRARY_GENRES,
   LibraryStockTakeRecord,
   LibraryStockTakeEntryRecord,
@@ -77,6 +76,10 @@ import {
   LibraryAuthorityHeadingType,
   LibraryAuthoritySource,
   LibraryAuthorityLookupResult,
+  LibraryBranchRecord,
+  LibraryBranchInput,
+  LibraryBranchTransferRecord,
+  LibraryBranchTransferInput,
   LibraryHelpTicketRecord,
   TrainingQuestionType,
   VideoCheckpoint,
@@ -594,6 +597,20 @@ type LibraryAuthorityFormControls = {
 
 type LibraryAuthorityFormGroup = FormGroup<LibraryAuthorityFormControls>;
 
+type LibraryBranchFormControls = {
+  name: FormControl<string>;
+  address: FormControl<string>;
+};
+
+type LibraryBranchFormGroup = FormGroup<LibraryBranchFormControls>;
+
+type LibraryBranchTransferFormControls = {
+  toBranchId: FormControl<string>;
+  notes: FormControl<string>;
+};
+
+type LibraryBranchTransferFormGroup = FormGroup<LibraryBranchTransferFormControls>;
+
 type LibraryResourceFormControls = {
   type: FormControl<LibraryResourceType>;
   title: FormControl<string>;
@@ -729,18 +746,9 @@ function deriveDisplayNameFromIdentity(username: string | undefined, email: stri
   return words.join(' ') || 'Admin';
 }
 
-// A copy's location is optional, but once set must be one of the fixed LIBRARY_LOCATIONS cities —
-// free text would let the same city get spelled differently across copies, fragmenting the
-// inventory-by-location report and the student discovery screen's location filter.
-const LIBRARY_LOCATION_SET = new Set(LIBRARY_LOCATIONS);
-function libraryLocationValidator(control: AbstractControl): ValidationErrors | null {
-  const value = (control.value ?? '').trim();
-  return !value || LIBRARY_LOCATION_SET.has(value) ? null : { invalidLibraryLocation: true };
-}
-
-// A resource's genre must be one of the fixed LIBRARY_GENRES — same "fixed list, not free text"
-// reasoning as libraryLocationValidator above, so the student's interest picker never ends up with
-// near-duplicate genres spelled differently.
+// A resource's genre must be one of the fixed LIBRARY_GENRES — free text would let the same genre
+// get spelled differently across resources, so the student's interest picker never ends up with
+// near-duplicate genres.
 const LIBRARY_GENRE_SET = new Set(LIBRARY_GENRES);
 function libraryGenreValidator(control: AbstractControl): ValidationErrors | null {
   const value = (control.value ?? '').trim();
@@ -976,6 +984,15 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     </svg>
                   </span>
                   <span>Authority Control</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'branches'" (click)="selectLibrarySubPanel('branches')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <circle cx="12" cy="9.5" r="2.3" stroke="currentColor" stroke-width="1.8"></circle>
+                    </svg>
+                  </span>
+                  <span>Branches</span>
                 </button>
                 <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'checkout'" (click)="selectLibrarySubPanel('checkout')">
                   <span class="admin-nav-subicon" aria-hidden="true">
@@ -6809,7 +6826,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Location</div>
-                        <span>{{ resource.type === 'book' ? (resource.location || '—') : '—' }}</span>
+                        <span>{{ resource.type === 'book' ? libraryBranchLabel(resource.location) : '—' }}</span>
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Copies / Link</div>
@@ -7066,6 +7083,116 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     </article>
                   } @empty {
                     <div class="admin-empty-state">No {{ libraryAuthorityTypeFilter() }} authority records yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+              }
+
+              @if (librarySubPanel() === 'branches') {
+              <section class="admin-section-card">
+                <div class="section-heading-block">
+                  <p class="eyebrow">Branches</p>
+                  <h2>Physical locations within this library</h2>
+                  <p class="section-copy">
+                    One library, multiple buildings — a resource or copy's Location picks one of these branches
+                    rather than a free-text city. Moving a tracked copy between branches goes through a Transfer below.
+                  </p>
+                </div>
+
+                <div class="admin-toolbar">
+                  <button type="button" class="admin-primary-btn" (click)="openAddLibraryBranchForm()">Add Branch</button>
+                </div>
+
+                @if (libraryBranchFormError()) {
+                  <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ libraryBranchFormError() }}</div>
+                }
+
+                @if (showAddLibraryBranchModal() || editingLibraryBranchId()) {
+                  <div class="admin-edit-form">
+                    <label>
+                      Branch name
+                      <input type="text" [formControl]="libraryBranchForm.controls.name" placeholder="e.g. Central Library, Soweto Branch" />
+                    </label>
+                    <label class="admin-edit-form-span-2">
+                      Address
+                      <input type="text" [formControl]="libraryBranchForm.controls.address" placeholder="Street address (optional)" />
+                    </label>
+                    <div class="admin-form-actions admin-edit-form-span-2">
+                      <button type="button" class="admin-primary-btn" (click)="saveLibraryBranch()">{{ editingLibraryBranchId() ? 'Save Changes' : 'Add Branch' }}</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryBranchForm()">Cancel</button>
+                    </div>
+                  </div>
+                }
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row training-provider-table-head">
+                    <span>Name</span>
+                    <span>Address</span>
+                    <span>Actions</span>
+                  </div>
+                  <div class="training-provider-list">
+                  @for (branch of managerData.libraryBranches(); track branch.id) {
+                    <article class="training-provider-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <div class="admin-user-field-label">Name</div>
+                        <div class="training-provider-name">{{ branch.name }}</div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Address</div>
+                        <span>{{ branch.address || '—' }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openEditLibraryBranchForm(branch)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryBranch(branch)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No branches set up yet.</div>
+                  }
+                  </div>
+                </div>
+
+                <div class="section-heading-block">
+                  <h2>Pending transfers</h2>
+                  <p class="section-copy">Copies on their way from one branch to another — mark received once the copy physically arrives.</p>
+                </div>
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row training-provider-table-head">
+                    <span>Copy</span>
+                    <span>From → To</span>
+                    <span>Requested</span>
+                    <span>Actions</span>
+                  </div>
+                  <div class="training-provider-list">
+                  @for (transfer of pendingLibraryBranchTransfers(); track transfer.id) {
+                    <article class="training-provider-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <div class="admin-user-field-label">Copy</div>
+                        <div class="training-provider-name">{{ libraryBranchTransferResourceLabel(transfer) }}</div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">From → To</div>
+                        <span>{{ libraryBranchLabel(transfer.fromBranchId) }} → {{ libraryBranchLabel(transfer.toBranchId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Requested</div>
+                        <span>{{ transfer.requestedAt | date: 'mediumDate' }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="completeLibraryBranchTransfer(transfer)">Mark Received</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="cancelLibraryBranchTransfer(transfer)">Cancel</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No transfers in progress.</div>
                   }
                   </div>
                 </div>
@@ -9025,7 +9152,10 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                         </div>
                         <div class="training-provider-cell">
                           <div class="admin-user-field-label">Location</div>
-                          <span>{{ copy.location || '—' }}</span>
+                          <span>{{ libraryBranchLabel(copy.location) }}</span>
+                          @if (pendingLibraryBranchTransferForCopy(copy.id); as pending) {
+                            <p class="admin-field-hint">Transfer to {{ libraryBranchLabel(pending.toBranchId) }} pending</p>
+                          }
                         </div>
                         <div class="training-provider-cell">
                           <div class="admin-user-field-label">Condition</div>
@@ -9039,6 +9169,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                         <div class="training-provider-cell training-provider-actions-cell">
                           <div class="admin-user-field-label">Actions</div>
                           <div class="admin-user-actions">
+                            <button type="button" class="admin-inline-btn" [disabled]="!!pendingLibraryBranchTransferForCopy(copy.id)" (click)="openLibraryBranchTransferForm(copy)">Transfer</button>
                             <button type="button" class="admin-inline-btn" (click)="openLibraryItemCopyEditor(copy)">Edit</button>
                             <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryItemCopy(copy)">Delete</button>
                           </div>
@@ -9104,15 +9235,12 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
               </label>
               <label>
                 Location
-                <input type="text" [formControl]="form.controls.location" list="library-location-options" placeholder="Select or search a city…" />
-                @if (form.controls.location.errors?.['invalidLibraryLocation'] && form.controls.location.touched) {
-                  <span class="field-error">Pick a city from the list.</span>
-                }
-                <datalist id="library-location-options">
-                  @for (city of libraryLocationOptions; track city) {
-                    <option [value]="city"></option>
+                <select [formControl]="form.controls.location">
+                  <option value="">No branch set</option>
+                  @for (branch of managerData.libraryBranches(); track branch.id) {
+                    <option [value]="branch.id">{{ branch.name }}</option>
                   }
-                </datalist>
+                </select>
               </label>
               <label>
                 Condition
@@ -9128,6 +9256,41 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                 <input type="text" [formControl]="form.controls.notes" />
               </label>
             </ng-template>
+
+            @if (transferringLibraryItemCopy(); as transferCopy) {
+              <div class="admin-modal-backdrop" (click)="closeLibraryBranchTransferForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-branch-transfer-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-branch-transfer-title">Transfer Copy {{ transferCopy.copyNumber }}</h2>
+                  </div>
+                  <p class="section-copy">Currently at {{ libraryBranchLabel(transferCopy.location) }}.</p>
+                  @if (libraryBranchTransferFormError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+                  <form class="admin-edit-form" [formGroup]="libraryBranchTransferForm" (ngSubmit)="saveLibraryBranchTransfer()">
+                    <label>
+                      Destination branch
+                      <select [formControl]="libraryBranchTransferForm.controls.toBranchId">
+                        <option value="" disabled>Select a branch…</option>
+                        @for (branch of managerData.libraryBranches(); track branch.id) {
+                          @if (branch.id !== transferCopy.location) {
+                            <option [value]="branch.id">{{ branch.name }}</option>
+                          }
+                        }
+                      </select>
+                    </label>
+                    <label class="admin-edit-form-span-2">
+                      Notes
+                      <input type="text" [formControl]="libraryBranchTransferForm.controls.notes" />
+                    </label>
+                    <div class="admin-form-actions admin-edit-form-span-2">
+                      <button type="submit" class="admin-primary-btn" [disabled]="libraryBranchTransferForm.invalid">Request Transfer</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeLibraryBranchTransferForm()">Cancel</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            }
 
             @if (showAddLibraryStockTakeModal()) {
               <div class="admin-modal-backdrop" (click)="closeAddLibraryStockTakeForm()">
@@ -9314,16 +9477,16 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   <input type="number" min="1" [formControl]="form.controls.totalCopies" />
                 </label>
                 <label>
-                  Location (city)
-                  <input type="text" [formControl]="form.controls.location" list="library-resource-location-options" placeholder="Select or search a city…" />
-                  @if (form.controls.location.errors?.['invalidLibraryLocation'] && form.controls.location.touched) {
-                    <span class="field-error">Pick a city from the list.</span>
-                  }
-                  <datalist id="library-resource-location-options">
-                    @for (city of libraryLocationOptions; track city) {
-                      <option [value]="city"></option>
+                  Branch
+                  <select [formControl]="form.controls.location">
+                    <option value="" disabled>Select a branch…</option>
+                    @for (branch of managerData.libraryBranches(); track branch.id) {
+                      <option [value]="branch.id">{{ branch.name }}</option>
                     }
-                  </datalist>
+                  </select>
+                  @if (!managerData.libraryBranches().length) {
+                    <p class="admin-field-hint">No branches set up yet — add one under Library → Branches first.</p>
+                  }
                 </label>
               } @else {
                 <label>
@@ -22806,7 +22969,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // Library's own left-pane sub-navigation — one sub-section's content shown at a time, instead
   // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
   // on one long page.
-  readonly librarySubPanel = signal<'catalog' | 'cataloguing' | 'authority-control' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'notices-events' | 'help-desk' | 'reports'>('catalog');
+  readonly librarySubPanel = signal<'catalog' | 'cataloguing' | 'authority-control' | 'branches' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'notices-events' | 'help-desk' | 'reports'>('catalog');
   // Whether the Library sidebar item's nested sub-nav dropdown is shown — separate from
   // selectedPanel so the dropdown can be collapsed without navigating away from the Library
   // content itself (see toggleLibraryNav).
@@ -24832,7 +24995,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       genre: new FormControl('', { nonNullable: true, validators: [Validators.required, libraryGenreValidator] }),
       totalCopies: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
       link: new FormControl('', { nonNullable: true }),
-      location: new FormControl('', { nonNullable: true, validators: [Validators.required, libraryLocationValidator] }),
+      location: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       isbn: new FormControl('', { nonNullable: true }),
       publisher: new FormControl('', { nonNullable: true }),
       publicationYear: new FormControl<number | null>(null),
@@ -24854,7 +25017,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       if (type === 'book') {
         form.controls.totalCopies.setValidators([Validators.required, Validators.min(1)]);
         form.controls.link.clearValidators();
-        form.controls.location.setValidators([Validators.required, libraryLocationValidator]);
+        form.controls.location.setValidators([Validators.required]);
       } else {
         form.controls.totalCopies.clearValidators();
         form.controls.link.setValidators([Validators.required]);
@@ -25135,13 +25298,15 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
         return { lineNumber, message: 'Total Copies is required for a book and must be a whole number of 1 or more.' };
       }
 
-      location = (record.get('location') ?? '').trim();
-      if (!location) {
+      const locationName = (record.get('location') ?? '').trim();
+      if (!locationName) {
         return { lineNumber, message: 'Location is required for a book.' };
       }
-      if (!LIBRARY_LOCATION_SET.has(location)) {
-        return { lineNumber, message: 'Location must be a valid South African city — select one from the "Select or search a city" list in the Add Resource form to see the full list of names.' };
+      const matchedBranch = this.managerData.libraryBranches().find((branch) => branch.name.toLowerCase() === locationName.toLowerCase());
+      if (!matchedBranch) {
+        return { lineNumber, message: 'Location must match an existing branch name exactly — set it up first under Library → Branches.' };
       }
+      location = matchedBranch.id;
     } else {
       link = (record.get('link') ?? '').trim();
 
@@ -26712,7 +26877,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
     for (const copy of this.managerData.libraryItemCopies()) {
       const resource = resourcesById.get(copy.resourceId);
-      const location = copy.location.trim() || 'Unspecified';
+      const location = this.libraryBranchLabel(copy.location);
       const key = `${copy.resourceId}::${location}`;
       const existing = grouped.get(key) ?? {
         id: key,
@@ -26848,8 +27013,17 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   }
 
   // ── Catalog: item copies (location/condition) ─────────────────────────
-  readonly libraryLocationOptions = LIBRARY_LOCATIONS;
   readonly libraryGenreOptions = LIBRARY_GENRES;
+
+  // A resource/copy's `location` field stores a LibraryBranchRecord id (see that type's own
+  // comment in contracts.ts) — this resolves it back to a display name, falling back gracefully
+  // for an empty or since-deleted id.
+  libraryBranchLabel(branchId: string): string {
+    if (!branchId) {
+      return 'Unspecified';
+    }
+    return this.managerData.libraryBranches().find((branch) => branch.id === branchId)?.name ?? 'Unknown branch';
+  }
 
   // ── Catalog: RDA content/media/carrier type + authority-control linking ──
   readonly rdaContentTypeOptions = RDA_CONTENT_TYPES;
@@ -27036,6 +27210,145 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
   }
 
+  // ── Branches page: branch registry + copy transfers ─────────────────────
+  readonly showAddLibraryBranchModal = signal(false);
+  readonly editingLibraryBranchId = signal<string | null>(null);
+  readonly libraryBranchFormError = signal('');
+  readonly libraryBranchForm: LibraryBranchFormGroup = new FormGroup<LibraryBranchFormControls>({
+    name: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    address: new FormControl('', { nonNullable: true }),
+  });
+
+  openAddLibraryBranchForm() {
+    this.libraryBranchForm.reset({ name: '', address: '' });
+    this.libraryBranchFormError.set('');
+    this.editingLibraryBranchId.set(null);
+    this.showAddLibraryBranchModal.set(true);
+  }
+
+  openEditLibraryBranchForm(branch: LibraryBranchRecord) {
+    this.libraryBranchForm.reset({ name: branch.name, address: branch.address });
+    this.libraryBranchFormError.set('');
+    this.editingLibraryBranchId.set(branch.id);
+    this.showAddLibraryBranchModal.set(false);
+  }
+
+  cancelLibraryBranchForm() {
+    this.showAddLibraryBranchModal.set(false);
+    this.editingLibraryBranchId.set(null);
+  }
+
+  async saveLibraryBranch() {
+    if (this.libraryBranchForm.invalid) {
+      this.libraryBranchForm.markAllAsTouched();
+      return;
+    }
+
+    const value = this.libraryBranchForm.getRawValue();
+    const input: LibraryBranchInput = { name: value.name.trim(), address: value.address.trim() };
+
+    this.libraryBranchFormError.set('');
+    try {
+      const editingId = this.editingLibraryBranchId();
+      if (editingId) {
+        await firstValueFrom(this.managerData.updateLibraryBranch(editingId, input));
+      } else {
+        await firstValueFrom(this.managerData.createLibraryBranch(input));
+      }
+      this.cancelLibraryBranchForm();
+    } catch (error: any) {
+      this.libraryBranchFormError.set(error?.error?.message || 'Could not save this branch.');
+    }
+  }
+
+  async deleteLibraryBranch(branch: LibraryBranchRecord) {
+    if (!confirm(`Delete the branch "${branch.name}"?`)) {
+      return;
+    }
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryBranch(branch.id));
+      if (this.editingLibraryBranchId() === branch.id) {
+        this.cancelLibraryBranchForm();
+      }
+    } catch (error: any) {
+      this.libraryBranchFormError.set(error?.error?.message || 'Could not delete this branch — it may still be linked to a catalog resource, copy, or pending transfer.');
+    }
+  }
+
+  readonly pendingLibraryBranchTransfers = computed(() => (
+    this.managerData.libraryBranchTransfers().filter((transfer) => transfer.status === 'requested')
+  ));
+
+  libraryBranchTransferResourceLabel(transfer: LibraryBranchTransferRecord): string {
+    const resource = this.managerData.libraryResources().find((entry) => entry.id === transfer.resourceId);
+    const copy = this.managerData.libraryItemCopies().find((entry) => entry.id === transfer.copyId);
+    const title = resource?.title ?? 'Unknown book';
+    return copy ? `${title} (Copy ${copy.copyNumber})` : title;
+  }
+
+  async completeLibraryBranchTransfer(transfer: LibraryBranchTransferRecord) {
+    try {
+      await firstValueFrom(this.managerData.completeLibraryBranchTransfer(transfer.id));
+    } catch (error: any) {
+      this.libraryBranchFormError.set(error?.error?.message || 'Could not complete this transfer.');
+    }
+  }
+
+  async cancelLibraryBranchTransfer(transfer: LibraryBranchTransferRecord) {
+    if (!confirm('Cancel this transfer request?')) {
+      return;
+    }
+    try {
+      await firstValueFrom(this.managerData.cancelLibraryBranchTransfer(transfer.id));
+    } catch (error: any) {
+      this.libraryBranchFormError.set(error?.error?.message || 'Could not cancel this transfer.');
+    }
+  }
+
+  readonly transferringLibraryItemCopy = signal<LibraryItemCopyRecord | null>(null);
+  readonly libraryBranchTransferFormError = signal('');
+  readonly libraryBranchTransferForm: LibraryBranchTransferFormGroup = new FormGroup<LibraryBranchTransferFormControls>({
+    toBranchId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+    notes: new FormControl('', { nonNullable: true }),
+  });
+
+  pendingLibraryBranchTransferForCopy(copyId: string): LibraryBranchTransferRecord | undefined {
+    return this.managerData.libraryBranchTransfers().find((transfer) => transfer.copyId === copyId && transfer.status === 'requested');
+  }
+
+  openLibraryBranchTransferForm(copy: LibraryItemCopyRecord) {
+    this.libraryBranchTransferForm.reset({ toBranchId: '', notes: '' });
+    this.libraryBranchTransferFormError.set('');
+    this.transferringLibraryItemCopy.set(copy);
+  }
+
+  closeLibraryBranchTransferForm() {
+    this.transferringLibraryItemCopy.set(null);
+  }
+
+  async saveLibraryBranchTransfer() {
+    const copy = this.transferringLibraryItemCopy();
+    if (!copy || this.libraryBranchTransferForm.invalid) {
+      this.libraryBranchTransferForm.markAllAsTouched();
+      return;
+    }
+
+    const value = this.libraryBranchTransferForm.getRawValue();
+    const input: LibraryBranchTransferInput = {
+      copyId: copy.id,
+      toBranchId: value.toBranchId,
+      notes: value.notes.trim(),
+    };
+
+    this.libraryBranchTransferFormError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibraryBranchTransfer(input));
+      this.closeLibraryBranchTransferForm();
+    } catch (error: any) {
+      this.libraryBranchTransferFormError.set(error?.error?.message || 'Could not request this transfer.');
+    }
+  }
+
   // ── Cataloguing page: MARC21 import/export, Dublin Core export ─────────
   readonly libraryMarcImportMessage = signal('');
   readonly libraryMarcImportTone = signal<'success' | 'error'>('success');
@@ -27147,7 +27460,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     return new FormGroup<LibraryItemCopyFormControls>({
       resourceId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       copyNumber: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
-      location: new FormControl('', { nonNullable: true, validators: [libraryLocationValidator] }),
+      location: new FormControl('', { nonNullable: true }),
       condition: new FormControl<LibraryItemCopyCondition>('good', { nonNullable: true, validators: [Validators.required] }),
       notes: new FormControl('', { nonNullable: true }),
     });

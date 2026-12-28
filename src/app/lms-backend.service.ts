@@ -50,6 +50,10 @@ import type {
   LibraryAuthorityRecord,
   LibraryAuthorityType,
   LibraryAuthorityLookupResult,
+  LibraryBranchInput,
+  LibraryBranchRecord,
+  LibraryBranchTransferInput,
+  LibraryBranchTransferRecord,
   LibraryBudgetInput,
   LibraryBudgetRecord,
   LibraryOrderInput,
@@ -178,6 +182,11 @@ export type LmsBootstrapResponse = {
   libraryStockTakes?: LibraryStockTakeRecord[];
   libraryStockTakeEntries?: LibraryStockTakeEntryRecord[];
   libraryAuthorities?: LibraryAuthorityRecord[];
+  // Readable by every role, including a student session — see the server's identical field comment
+  // on LmsBootstrapResponse (contracts.ts) for the reasoning.
+  libraryBranches?: LibraryBranchRecord[];
+  // Admin/manager only — absent for a student session, same reasoning as auditLogs below.
+  libraryBranchTransfers?: LibraryBranchTransferRecord[];
   // Administrator only — empty/absent for a training manager or student, same restriction as
   // libraryCheckouts above (see getBootstrap server-side): entries can name any user in the
   // company, not just that manager's own team.
@@ -922,6 +931,30 @@ export class LmsBackendService {
     return this.http.get<{ results: LibraryAuthorityLookupResult[] }>(`${this.config.baseUrl}/library/authorities/lookup?${params.toString()}`).pipe(
       map((response) => response.results),
     );
+  }
+
+  createLibraryBranch(input: LibraryBranchInput): Observable<LibraryBranchRecord> {
+    return this.http.post<LibraryBranchRecord>(`${this.config.baseUrl}/library/branches`, input);
+  }
+
+  updateLibraryBranch(branchId: string, input: LibraryBranchInput): Observable<LibraryBranchRecord> {
+    return this.http.put<LibraryBranchRecord>(`${this.config.baseUrl}/library/branches/${branchId}`, input);
+  }
+
+  deleteLibraryBranch(branchId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/branches/${branchId}`);
+  }
+
+  createLibraryBranchTransfer(input: LibraryBranchTransferInput): Observable<LibraryBranchTransferRecord> {
+    return this.http.post<LibraryBranchTransferRecord>(`${this.config.baseUrl}/library/branch-transfers`, input);
+  }
+
+  completeLibraryBranchTransfer(transferId: string): Observable<LibraryBranchTransferRecord> {
+    return this.http.put<LibraryBranchTransferRecord>(`${this.config.baseUrl}/library/branch-transfers/${transferId}/complete`, {});
+  }
+
+  cancelLibraryBranchTransfer(transferId: string): Observable<LibraryBranchTransferRecord> {
+    return this.http.put<LibraryBranchTransferRecord>(`${this.config.baseUrl}/library/branch-transfers/${transferId}/cancel`, {});
   }
 
   createLibraryBudget(input: LibraryBudgetInput): Observable<LibraryBudgetRecord> {

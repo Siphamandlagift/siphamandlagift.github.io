@@ -1279,6 +1279,23 @@ const libraryAuthorityInputSchema = z.object({
   sourceUri: input.sourceUri ?? null,
 }));
 
+const libraryBranchInputSchema = z.object({
+  name: z.string().min(1),
+  address: z.string().optional(),
+}).transform((input) => ({
+  ...input,
+  address: input.address ?? '',
+}));
+
+const libraryBranchTransferInputSchema = z.object({
+  copyId: z.string().min(1),
+  toBranchId: z.string().min(1),
+  notes: z.string().optional(),
+}).transform((input) => ({
+  ...input,
+  notes: input.notes ?? '',
+}));
+
 const libraryCheckoutInputSchema = z.object({
   bookId: z.string().min(1),
   studentId: z.string().min(1),
@@ -5267,6 +5284,106 @@ app.get('/api/library/authorities/lookup', requireAdministrator, requireLibraryM
       .filter((result) => result.preferredTerm && result.sourceUri);
 
     response.json({ results });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/library/branches', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryBranchInputSchema.parse(request.body);
+    const branch = await repository.createLibraryBranch(body);
+    if (!branch) {
+      response.status(400).json({ message: 'A branch name is required.' });
+      return;
+    }
+    response.status(201).json(branch);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/branches/:branchId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryBranchInputSchema.parse(request.body);
+    const branch = await repository.updateLibraryBranch(request.params['branchId'] as string, body);
+    if (!branch) {
+      response.status(404).json({ message: 'Branch not found.' });
+      return;
+    }
+    response.json(branch);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/branches/:branchId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.deleteLibraryBranch(request.params['branchId'] as string);
+    if (result.status === 'not-found') {
+      response.status(404).json({ message: 'Branch not found.' });
+      return;
+    }
+    if (result.status === 'in-use') {
+      response.status(409).json({ message: 'This branch still has catalog resources, copies, or a pending transfer linked to it.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+const branchTransferErrorMessages: Record<string, string> = {
+  'copy-not-found': 'That copy could not be found.',
+  'branch-not-found': 'That branch could not be found.',
+  'same-branch': 'That copy is already at this branch.',
+  'transfer-already-pending': 'This copy already has a transfer in progress.',
+  'not-found': 'Transfer not found.',
+  'invalid-status': 'This transfer has already been completed or cancelled.',
+};
+
+app.post('/api/library/branch-transfers', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryBranchTransferInputSchema.parse(request.body);
+    const result = await repository.createLibraryBranchTransfer(body);
+    if ('errorCode' in result) {
+      response.status(409).json({ message: branchTransferErrorMessages[result.errorCode] });
+      return;
+    }
+    response.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/branch-transfers/:transferId/complete', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.completeLibraryBranchTransfer(request.params['transferId'] as string);
+    if ('errorCode' in result) {
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({ message: branchTransferErrorMessages[result.errorCode] });
+      return;
+    }
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/branch-transfers/:transferId/cancel', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.cancelLibraryBranchTransfer(request.params['transferId'] as string);
+    if ('errorCode' in result) {
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({ message: branchTransferErrorMessages[result.errorCode] });
+      return;
+    }
+    response.json(result);
   } catch (error) {
     next(error);
   }

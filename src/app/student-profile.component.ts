@@ -16,7 +16,7 @@ import {
   StudentMentorshipProgressEntry,
   StudentMentorshipProgressReport,
 } from './student-data.service';
-import { ExternalTrainingRequestRecord, ExternalTrainingRequestStatus, LibraryDigitalRepositoryItemRecord, LibraryItemCopyRecord, LibraryResourceRecord, LibraryResourceType, LIBRARY_LOCATIONS, StudentIdpEntry, StudentKpiEntry, StudentKpiScore, TrainingManagerDataService } from './training-manager-data.service';
+import { ExternalTrainingRequestRecord, ExternalTrainingRequestStatus, LibraryDigitalRepositoryItemRecord, LibraryItemCopyRecord, LibraryResourceRecord, LibraryResourceType, StudentIdpEntry, StudentKpiEntry, StudentKpiScore, TrainingManagerDataService } from './training-manager-data.service';
 import { LmsBackendService, type LoginRole } from './lms-backend.service';
 import { LmsBrandingService, LmsBrandThemeOption } from './lms-branding.service';
 import { clearLmsAuthSession, combineDisplayName, companyLoginRoute, companyScopedRoute, createLmsSessionRecord, readLmsCompanyUrlSlug, readLmsSessionRecord, writeLmsCompanyUrlSlug } from './session-auth';
@@ -1641,17 +1641,10 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                   <option value="all">All languages</option>
                   <option *ngFor="let language of libraryDiscoveryLanguageOptions()" [value]="language">{{ language }}</option>
                 </select>
-                <input
-                  type="search"
-                  class="library-discovery-filter"
-                  list="student-library-location-options"
-                  placeholder="Select or search a city…"
-                  [value]="libraryDiscoveryLocationQuery()"
-                  (input)="onLibraryDiscoveryLocationQueryInput($event)"
-                  (keyup.enter)="searchLibraryResources()" />
-                <datalist id="student-library-location-options">
-                  <option *ngFor="let city of libraryLocationOptions" [value]="city"></option>
-                </datalist>
+                <select class="library-discovery-filter" [value]="libraryDiscoveryLocationQuery()" (change)="onLibraryDiscoveryLocationQueryInput($event)">
+                  <option value="">All branches</option>
+                  <option *ngFor="let branch of managerData.libraryBranches()" [value]="branch.id">{{ branch.name }}</option>
+                </select>
                 <button type="button" class="library-discovery-search-btn" (click)="searchLibraryResources()">Search</button>
               </div>
 
@@ -1735,7 +1728,7 @@ import { LibraryChatWidgetComponent } from './library-chat-widget.component';
                       *ngIf="libraryCommittedLocationQuery().trim(); else libraryDiscoveryGlobalAvailability"
                       class="library-discovery-availability"
                       [class.library-discovery-availability-none]="libraryResourceAvailableCopiesAtLocation(resource, libraryCommittedLocationQuery()) <= 0">
-                      {{ libraryResourceAvailableCopiesAtLocation(resource, libraryCommittedLocationQuery()) > 0 ? (libraryResourceAvailableCopiesAtLocation(resource, libraryCommittedLocationQuery()) + ' available in ' + libraryCommittedLocationQuery()) : ('Not available in ' + libraryCommittedLocationQuery()) }}
+                      {{ libraryResourceAvailableCopiesAtLocation(resource, libraryCommittedLocationQuery()) > 0 ? (libraryResourceAvailableCopiesAtLocation(resource, libraryCommittedLocationQuery()) + ' available at ' + libraryBranchLabel(libraryCommittedLocationQuery())) : ('Not available at ' + libraryBranchLabel(libraryCommittedLocationQuery())) }}
                     </span>
                     <ng-template #libraryDiscoveryGlobalAvailability>
                       <span class="library-discovery-availability" [class.library-discovery-availability-none]="libraryResourceAvailableCopies(resource) <= 0">
@@ -5734,14 +5727,13 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
   readonly libraryDiscoverySearchQuery = signal('');
   readonly libraryDiscoveryTypeFilter = signal<'all' | LibraryResourceType>('all');
   readonly libraryDiscoveryLanguageFilter = signal('all');
-  // Same select-or-search city list the admin's "Add/Edit Copy" form uses (see LIBRARY_LOCATIONS)
-  // — lets a student find out whether a book is available in their own city. Only ever narrows the
-  // 'book' results (electronic/research-material resources aren't tied to a physical location at
-  // all), and only counts 'good'-condition copies, same simplification as the admin's own
+  // Picks one of the admin-managed LibraryBranchRecord ids (see that type's own comment) — lets a
+  // student find out whether a book is available at a given branch. Only ever narrows the 'book'
+  // results (electronic/research-material resources aren't tied to a physical location at all),
+  // and only counts 'good'-condition copies, same simplification as the admin's own
   // location/inventory report (a checkout isn't tied to one specific copy, so "available" can't be
   // adjusted per-location beyond that).
   readonly libraryDiscoveryLocationQuery = signal('');
-  readonly libraryLocationOptions = LIBRARY_LOCATIONS;
   readonly viewingDigitalRepositoryItem = signal<LibraryDigitalRepositoryItemRecord | null>(null);
 
   openDigitalRepositoryItemPreview(item: LibraryDigitalRepositoryItemRecord) {
@@ -5906,10 +5898,10 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     location: string;
   } | null>(null);
   readonly libraryHasSearchedResources = computed(() => this.libraryCommittedSearch() !== null);
-  // The per-card availability text (see libraryCatalogCard's template) must reflect the location
-  // actually committed by the last search, not whatever the student has since typed into the
-  // location box but not yet searched — otherwise a card filtered for "Cape Town" could end up
-  // labelled "Not available in Durban" the moment the student starts typing a new city.
+  // The per-card availability text (see libraryCatalogCard's template) must reflect the branch
+  // actually committed by the last search, not whatever the student has since picked in the
+  // branch dropdown but not yet searched — otherwise a card filtered for one branch could end up
+  // labelled "Not available at" a different branch the moment the student changes the dropdown.
   readonly libraryCommittedLocationQuery = computed(() => this.libraryCommittedSearch()?.location ?? '');
 
   searchLibraryResources() {
@@ -5929,7 +5921,7 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
 
     const typeFilter = committed.type;
     const languageFilter = committed.language;
-    const locationQuery = committed.location.trim().toLowerCase();
+    const locationQuery = committed.location;
     const queryTokens = this.tokenizeLibraryQuery(committed.query);
     const interests = this.selectedLibraryInterests();
 
@@ -6123,71 +6115,80 @@ export class StudentProfileComponent implements OnInit, OnDestroy {
     return this.managerData.libraryAvailableCopies()[resource.id] ?? 0;
   }
 
+  // A resource/copy's `location` field stores a LibraryBranchRecord id (see that type's own
+  // comment in contracts.ts) — this resolves it back to a display name, falling back gracefully
+  // for an empty or since-deleted id.
+  libraryBranchLabel(branchId: string): string {
+    if (!branchId) {
+      return 'Unspecified';
+    }
+    return this.managerData.libraryBranches().find((branch) => branch.id === branchId)?.name ?? 'Unknown branch';
+  }
+
   // Whether the admin has registered any individually tracked copies (see LibraryItemCopyRecord's
   // own comment — that per-copy tracking is optional) for this resource at all. When they haven't,
-  // the resource's own `location` field (now always a LIBRARY_LOCATIONS city, same list the admin
-  // picks a copy's location from) is the sole source of truth for where it lives, so the methods
-  // below fall back to it instead of reporting the resource as being nowhere.
+  // the resource's own `location` field (a LibraryBranchRecord id, same registry a copy's location
+  // picks from) is the sole source of truth for where it lives, so the methods below fall back to
+  // it instead of reporting the resource as being nowhere.
   private libraryResourceHasTrackedCopies(resource: LibraryResourceRecord): boolean {
     return this.managerData.libraryItemCopies().some((copy: LibraryItemCopyRecord) => copy.resourceId === resource.id);
   }
 
-  // Counts only this resource's 'good'-condition tracked copies whose location contains the given
-  // (case-insensitive) search text — same simplification as the admin's own inventory report: a
-  // checkout isn't tied to one specific copy, so this can't be adjusted for active checkouts at
-  // that location specifically, only for condition.
-  libraryResourceAvailableCopiesAtLocation(resource: LibraryResourceRecord, locationQuery: string): number {
-    const query = locationQuery.trim().toLowerCase();
-    if (!query) {
+  // Counts only this resource's 'good'-condition tracked copies at the given branch id (an exact
+  // match, not a substring search, now that location is a branch id rather than free-text) — same
+  // simplification as the admin's own inventory report: a checkout isn't tied to one specific
+  // copy, so this can't be adjusted for active checkouts at that location specifically, only for
+  // condition.
+  libraryResourceAvailableCopiesAtLocation(resource: LibraryResourceRecord, branchId: string): number {
+    if (!branchId) {
       return 0;
     }
     if (this.libraryResourceHasTrackedCopies(resource)) {
       return this.managerData.libraryItemCopies().filter((copy: LibraryItemCopyRecord) =>
         copy.resourceId === resource.id
         && copy.condition === 'good'
-        && copy.location.trim().toLowerCase().includes(query),
+        && copy.location === branchId,
       ).length;
     }
-    return resource.location.trim().toLowerCase().includes(query) ? this.libraryResourceAvailableCopies(resource) : 0;
+    return resource.location === branchId ? this.libraryResourceAvailableCopies(resource) : 0;
   }
 
   // Shown on every catalog card by default (no search needed) so a student can see at a glance
-  // which city/branch actually has this book, e.g. "Johannesburg: 2, Pretoria: 4" — same
+  // which branch actually has this book, e.g. "Central Library: 2, Soweto Branch: 4" — same
   // 'good'-condition-only simplification as libraryResourceAvailableCopiesAtLocation above. Falls
-  // back to the resource's own single `location` city (with its plain available-copies count) when
-  // the admin hasn't registered any individual copies for this resource yet.
+  // back to the resource's own single `location` branch (with its plain available-copies count)
+  // when the admin hasn't registered any individual copies for this resource yet.
   libraryResourceLocationBreakdown(resource: LibraryResourceRecord): { location: string; count: number }[] {
     const counts = new Map<string, number>();
     for (const copy of this.managerData.libraryItemCopies()) {
       if (copy.resourceId !== resource.id || copy.condition !== 'good') {
         continue;
       }
-      const location = copy.location.trim() || 'Unspecified location';
+      const location = this.libraryBranchLabel(copy.location);
       counts.set(location, (counts.get(location) ?? 0) + 1);
     }
     if (counts.size === 0 && resource.location.trim()) {
       const available = this.libraryResourceAvailableCopies(resource);
       if (available > 0) {
-        counts.set(resource.location.trim(), available);
+        counts.set(this.libraryBranchLabel(resource.location), available);
       }
     }
     return Array.from(counts, ([location, count]) => ({ location, count })).sort((left, right) => left.location.localeCompare(right.location));
   }
 
-  // Whether this resource has ANY tracked copy (any condition) at a matching location — this is
-  // what the location filter narrows results to, same "does this location carry it at all" idea as
-  // the type/language filters above. libraryResourceAvailableCopiesAtLocation (good-condition only)
+  // Whether this resource has ANY tracked copy (any condition) at a matching branch — this is what
+  // the location filter narrows results to, same "does this location carry it at all" idea as the
+  // type/language filters above. libraryResourceAvailableCopiesAtLocation (good-condition only)
   // then decides whether to show "available" or "not available" for the ones that pass. Falls back
-  // to matching the resource's own `location` city when it has no individually tracked copies.
-  private libraryResourceHasCopiesAtLocation(resource: LibraryResourceRecord, locationQuery: string): boolean {
-    const query = locationQuery.trim().toLowerCase();
+  // to matching the resource's own `location` branch when it has no individually tracked copies.
+  private libraryResourceHasCopiesAtLocation(resource: LibraryResourceRecord, branchId: string): boolean {
     const matchesTrackedCopy = this.managerData.libraryItemCopies().some((copy: LibraryItemCopyRecord) =>
-      copy.resourceId === resource.id && copy.location.trim().toLowerCase().includes(query),
+      copy.resourceId === resource.id && copy.location === branchId,
     );
     if (matchesTrackedCopy) {
       return true;
     }
-    return !this.libraryResourceHasTrackedCopies(resource) && resource.location.trim().toLowerCase().includes(query);
+    return !this.libraryResourceHasTrackedCopies(resource) && resource.location === branchId;
   }
   readonly studentTheme = computed<LmsBrandThemeOption>(
     () => this.branding.themeOptions.find((theme) => theme.id === this.studentData.settings().themePreference) ?? this.branding.currentTheme(),

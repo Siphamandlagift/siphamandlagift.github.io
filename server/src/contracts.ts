@@ -687,13 +687,14 @@ export type LibraryResourceRecord = {
   language: string;
   totalCopies: number | null;
   link: string | null;
-  // Where this item is physically shelved (e.g. "Main Library, Shelf B3") — only ever meaningful
-  // for a 'book' (electronic-resource/research-material have no physical location, same reasoning
-  // as totalCopies above; see normalizeLibraryResourceFields). The student catalog search shows
-  // this alongside the available-copies count so they know where to find it once it's checked out
-  // to them. Deliberately a single free-text field on the resource itself, not the separate,
-  // optional per-copy LibraryItemCopyRecord.location (that one is for finer multi-branch/city
-  // inventory tracking) — simpler, and always present the moment a resource is added.
+  // A LibraryBranchRecord id — which branch this item is shelved at, only ever meaningful for a
+  // 'book' (electronic-resource/research-material have no physical location, same reasoning as
+  // totalCopies above; see normalizeLibraryResourceFields). The student catalog search shows this
+  // alongside the available-copies count so they know where to find it once it's checked out to
+  // them. This is the resource-level default/fallback branch: the separate, optional per-copy
+  // LibraryItemCopyRecord.location is the more precise source once individual copies are tracked
+  // (see that field's own comment) — this one stays the sole source of truth until then, and is
+  // always present the moment a resource is added.
   location: string;
   // One of the fixed LIBRARY_GENRES (e.g. "Romance", "Science Fiction") the admin picks when
   // cataloguing this resource — drives the student's interest picker and "suggest a book for me"
@@ -1082,6 +1083,25 @@ export type LibrarySerialIssueRecord = {
 
 export type LibrarySerialIssueInput = Omit<LibrarySerialIssueRecord, 'id' | 'receivedDate' | 'createdOn'>;
 
+// A physical branch of this one company's library — e.g. a municipal library system's separate
+// buildings across a city. Deliberately NOT a separate company/tenant: branches of the same
+// library share one catalog, one patron roster and one admin login, same reasoning as any other
+// flat, ownerless Library registry (see LibraryAuthorityRecord's own comment on why a resource
+// links to a record here rather than storing a name/city string directly — this supersedes the
+// earlier fixed LIBRARY_LOCATIONS city list for exactly that reason: a free city name couldn't
+// tell two branches in the same city apart, and typos fragmented the location report). A real
+// *different* organisation's library is still handled by the separate, narrower Interlibrary
+// Loans feature (interlibrary-loan-repository.ts) — that one crosses the company boundary on
+// purpose; this one never does.
+export type LibraryBranchRecord = {
+  id: string;
+  name: string;
+  address: string;
+  createdOn: string;
+};
+
+export type LibraryBranchInput = Omit<LibraryBranchRecord, 'id' | 'createdOn'>;
+
 export type LibraryItemCopyCondition = 'good' | 'damaged' | 'lost' | 'disposed';
 
 // One specific physical copy of a 'book'-type catalog resource — tracks where that particular
@@ -1096,7 +1116,10 @@ export type LibraryItemCopyCondition = 'good' | 'damaged' | 'lost' | 'disposed';
 // an accession number) — free text, since real numbering schemes vary. Never deleted on disposal
 // by convention (the admin can still delete it manually); kept with condition:'disposed' for an
 // audit trail is the recommended path, same reasoning as a 'returned' checkout or a 'waived'
-// legal deposit never being removed automatically.
+// legal deposit never being removed automatically. location is a LibraryBranchRecord id (empty
+// string when this copy hasn't been assigned to a branch yet) — see LibraryBranchRecord's own
+// comment; kept under the name `location` rather than renamed to `branchId` so existing stored
+// copies don't need a migration, just a different id format going forward.
 export type LibraryItemCopyRecord = {
   id: string;
   resourceId: string;
@@ -1108,6 +1131,36 @@ export type LibraryItemCopyRecord = {
 };
 
 export type LibraryItemCopyInput = Omit<LibraryItemCopyRecord, 'id' | 'createdOn'>;
+
+export type LibraryBranchTransferStatus = 'requested' | 'completed' | 'cancelled';
+
+// An internal move of one specific tracked copy from one branch to another — e.g. a patron asks
+// for a title at a branch that's out of copies, or an admin is just rebalancing stock. Unlike
+// Interlibrary Loans (a different company, negotiated approve/decline), this is entirely within
+// one company's own catalog, so there's no second party to approve it — 'requested' just means
+// "the copy is physically on its way and hasn't been confirmed received yet". Scoped to tracked
+// copies only (LibraryItemCopyRecord): a resource with no individually tracked copies has no one
+// copy to move — its own single `location` field can just be edited directly instead. Completing
+// a transfer is what actually updates the copy's own `location` to toBranchId (see
+// completeLibraryBranchTransfer) — the transfer record itself is kept afterward as a history of
+// the move, same "never delete, keep for the record" convention as a 'returned' checkout.
+export type LibraryBranchTransferRecord = {
+  id: string;
+  resourceId: string;
+  copyId: string;
+  fromBranchId: string;
+  toBranchId: string;
+  status: LibraryBranchTransferStatus;
+  notes: string;
+  requestedAt: string;
+  completedAt: string | null;
+};
+
+export type LibraryBranchTransferInput = {
+  copyId: string;
+  toBranchId: string;
+  notes: string;
+};
 
 export type LibraryStockTakeStatus = 'in-progress' | 'completed';
 
@@ -1616,6 +1669,8 @@ export type LmsDataStore = {
   libraryCalendarEvents: LibraryCalendarEventRecord[];
   libraryHelpTickets: LibraryHelpTicketRecord[];
   libraryAuthorities: LibraryAuthorityRecord[];
+  libraryBranches: LibraryBranchRecord[];
+  libraryBranchTransfers: LibraryBranchTransferRecord[];
   auditLogs: AuditLogEntry[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
@@ -1739,7 +1794,14 @@ export type LmsBootstrapResponse = {
   // Authority control register (author/subject headings) — flat, ownerless, both roles see it
   // all, same reasoning as librarySuppliers above.
   libraryAuthorities: LibraryAuthorityRecord[];
-  // Administrator only (see getBootstrap) — a training manager session gets an empty array here,
+  // Readable by every role, including a student session — same reasoning as libraryItemCopies
+  // above: a branch's name/address isn't a privacy concern, and the student discovery screen's
+  // location filter needs this list to offer branches to pick from (see getBootstrap).
+  libraryBranches: LibraryBranchRecord[];
+  // Admin/manager only — an internal operational record of copies moving between branches, no
+  // student-facing read or write action exists for it (see getBootstrap).
+  libraryBranchTransfers: LibraryBranchTransferRecord[];
+  // Administrator only — a training manager session gets an empty array here,
   // same restriction as libraryCheckouts/libraryHolds above, since audit entries can name any
   // user in the company, not just that manager's own team.
   auditLogs: AuditLogEntry[];

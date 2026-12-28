@@ -615,6 +615,38 @@ export type LibraryAuthorityLookupResult = {
   variants: string[];
 };
 
+// A physical branch of this one company's library — see the server's identical LibraryBranchRecord
+// (contracts.ts) for the full reasoning. Supersedes the fixed LIBRARY_LOCATIONS city list this
+// module used to export.
+export type LibraryBranchRecord = {
+  id: string;
+  name: string;
+  address: string;
+  createdOn: string;
+};
+
+export type LibraryBranchInput = Omit<LibraryBranchRecord, 'id' | 'createdOn'>;
+
+export type LibraryBranchTransferStatus = 'requested' | 'completed' | 'cancelled';
+
+export type LibraryBranchTransferRecord = {
+  id: string;
+  resourceId: string;
+  copyId: string;
+  fromBranchId: string;
+  toBranchId: string;
+  status: LibraryBranchTransferStatus;
+  notes: string;
+  requestedAt: string;
+  completedAt: string | null;
+};
+
+export type LibraryBranchTransferInput = {
+  copyId: string;
+  toBranchId: string;
+  notes: string;
+};
+
 // Security audit trail — mirrors the server's identical AuditLogEntry (contracts.ts). Admin-only,
 // see LmsBootstrapResponse.auditLogs' own comment in lms-backend.service.ts.
 export type AuditLogEntry = {
@@ -894,53 +926,9 @@ export type LibraryHelpTicketInput = {
   body: string;
 };
 
-// The fixed set of South African cities a copy's location can be set to — both the admin's "Add/
-// Edit Copy" form and the student discovery screen's location filter pick from this same list
-// (free text would let the same city get spelled differently across copies, fragmenting both the
-// admin's inventory-by-location report and a student's "is it available in my city" search).
-export const LIBRARY_LOCATIONS: readonly string[] = [
-  'Acornhoek', 'Alberton', 'Alexandria', 'Alicedale', 'Aliwal North', 'Allanridge', 'Ballitoville',
-  'Barberton', 'Bedfordview', 'Benoni', 'Bethelsdorp', 'Bhisho', 'Bloemfontein', 'Bluewater Bay',
-  'Boekenhouthoek', 'Boksburg', 'Bosfontein', "Botha's Hill", 'Botrivier', 'Brakpan', 'Breidbach',
-  'Breyten', 'Brits', 'Britstown', 'Bronkhorstspruit', 'Buffelshoek', 'Buffelspruit', 'Caledon',
-  'Cape Town', 'Carletonville', 'Carnarvon', 'Casteel', 'Centurion', 'Ceres', 'Citrusdal',
-  'Clanwilliam', 'Cookhouse', 'Cornelia', 'Cradock', 'Danielskuil', 'Despatch', 'Dibeng', 'Doonside',
-  'Doornkop', 'Dundee', 'Durban', 'Dysselsdorp', 'East London', 'Edenvale', 'Ekuvukeni',
-  'Elandsdoorn', 'Eloff', 'Elsburg', 'eManguzi', 'eManzimtoti', 'Empangeni', 'eMuziwezinto', 'Ermelo',
-  'Estcourt', 'Evander', 'eXobho', 'Ficksburg', 'Flagstaff', 'Fochville', 'Fontainebleau',
-  'Fraserburg', 'Ga-Kgapane', 'Gansbaai', 'Garsfontein', 'Genadendal', 'George', 'Germiston',
-  'Gillitts', 'Glencoe', 'Gonubie', 'Gqeberha', 'Grabouw', 'Grahamstown', 'Greytown', 'Griekwastad',
-  'Groutville', 'Hammanskraal', 'Hanover', 'Hartenbos', 'Hawston', 'Heidelberg', 'Hermanus',
-  'Hillcrest', 'Howick', 'Humansdorp', 'Itsoseng', 'Jane Furse', "Jeffrey's Bay", "Jeppe's Reef",
-  'Johannesburg', 'Kathu', 'Katlehong', 'Kempton Park', 'Kenhardt', 'Khayelitsha', 'Kimberley',
-  'Kingsborough', 'Kirkwood', 'Kleinmond', 'Klerksdorp', 'Knysna', 'Kokstad', 'Komaggas', 'Kroonstad',
-  'Krugersdorp', 'Kuilsrivier', 'Kuruman', 'KwaDukuza', 'Kwaggafontein', 'Kwamhlanga', 'La Mercy',
-  'Ladysmith', 'Laingsburg', "Lambert's Bay", 'Langeloop', 'Lenyenye', 'Lesseyton', 'Lichtenburg',
-  'Lidgetton', 'Lime Acres', 'Lorraine', 'Louis Trichardt', 'Lusikisiki', 'Lydenburg', 'Madikwe',
-  'Magogong', 'Magudu', 'Mahikeng', 'Malelane', 'Malmesbury', 'Margate', 'Mayeakgoro', 'Middelburg',
-  'Mitchells Plain', 'Mogogelo', 'Mogwase', 'Mondlo', 'Montagu', 'Moorreesburg', 'Mount Ayliff',
-  'Mount Edgecombe', 'Mount Fletcher', 'Mount Frere', 'Mpophomeni', 'Mqanduli', 'Mthatha', 'Musina',
-  'Nababeep', 'Namakgale', 'Nelspruit', 'Newcastle', 'Nigel', 'Nkowakowa', 'Noupoort', 'Nqutu',
-  'Oberholzer', 'Odendaalsrus', 'Okiep', 'Okkerneutboom', 'Olifantshoek', 'Onrus', 'Orkney',
-  'Oudtshoorn', 'Paarl', 'Pampierstad', 'Park Rynie', 'Parow', 'Pearston', 'Phalaborwa', 'Phokeng',
-  'Phuthaditjhaba', 'Pietermaritzburg', 'Piketberg', 'Pinetown', 'Polokwane', 'Port Alfred',
-  'Port Nolloth', 'Porterville', 'Potchefstroom', 'Pretoria', 'Pretoria-Noord', 'Prieska', 'Primrose',
-  'Queensburgh', 'Queenstown', 'Randburg', 'Randfontein', 'Rayton', 'Richards Bay', 'Richmond',
-  'Riebeeckstad', 'Riebeek-Wes', 'Riversdale', 'Robertson', 'Roodepoort', 'Rooigrond', 'Rustenburg',
-  'Sabie', 'Saldanha', 'Sandbaai', 'Sandton', 'Saron', 'Sasolburg', 'Scottburgh', 'Secunda',
-  'Shakaskraal', 'Sheepmoor', 'Sibasa', 'Siyabuswa', 'Sonop', 'Soweto', 'Springs', 'Standerton',
-  'Stellenbosch', 'Stilbaai', 'Stilfontein', 'Summerstrand', 'Swellendam', 'Taung', 'Thaba Nchu',
-  'Thabazimbi', 'Thohoyandou', 'Three Rivers', 'Touwsrivier', 'Turffontein', 'Tweeling', 'Uitenhage',
-  'Ulundi', 'uMhlanga Rocks', 'Upington', 'Uvongo Beach', 'Vaal Reefs', 'Vanderbijlpark',
-  'Vereeniging', 'Vredenburg', 'Vredendal', 'Vryburg', 'Vryheid', 'Warner Beach', 'Waterkloof',
-  'Waterval Boven', 'Welkom', 'Wellington', 'Welverdiend', 'Westonaria', 'Westville', 'Winterveld',
-  'Witbank', 'Wolwekraal', 'Worcester', 'Zebediela',
-];
-
-// The fixed set of genres/topics a resource's genre can be set to — same "fixed list, not free
-// text" reasoning as LIBRARY_LOCATIONS above: free text would let the same genre get spelled
-// differently across resources ("Sci-Fi" vs "Science Fiction"), fragmenting both the student's
-// interest picker (see LibraryResourceRecord.genre/student-profile.component.ts's
+// The fixed set of genres/topics a resource's genre can be set to — free text would let the same
+// genre get spelled differently across resources ("Sci-Fi" vs "Science Fiction"), fragmenting both
+// the student's interest picker (see LibraryResourceRecord.genre/student-profile.component.ts's
 // libraryInterestOptions) and the "suggest a book for me" matching that reads off it.
 export const LIBRARY_GENRES: readonly string[] = [
   'Adventure', 'Art & Design', 'Biography & Memoir', 'Business & Finance', "Children's",
@@ -1208,6 +1196,11 @@ export class TrainingManagerDataService {
   // Authority control register — flat, ownerless, same "both roles see it all" visibility as
   // librarySuppliers above.
   private readonly libraryAuthoritiesSignal = signal<LibraryAuthorityRecord[]>([]);
+  // Branch registry — visible to a student session too (see LmsBootstrapResponse.libraryBranches'
+  // own comment in lms-backend.service.ts).
+  private readonly libraryBranchesSignal = signal<LibraryBranchRecord[]>([]);
+  // Admin/manager only, never sent to a student session (see LmsBootstrapResponse.libraryBranchTransfers').
+  private readonly libraryBranchTransfersSignal = signal<LibraryBranchTransferRecord[]>([]);
   // Administrator only — empty for a training manager (see LmsBootstrapResponse.auditLogs' own
   // comment server-side and in lms-backend.service.ts).
   private readonly auditLogsSignal = signal<AuditLogEntry[]>([]);
@@ -1470,6 +1463,8 @@ export class TrainingManagerDataService {
   readonly librarySerialIssues = this.librarySerialIssuesSignal.asReadonly();
   readonly libraryItemCopies = this.libraryItemCopiesSignal.asReadonly();
   readonly libraryAuthorities = this.libraryAuthoritiesSignal.asReadonly();
+  readonly libraryBranches = this.libraryBranchesSignal.asReadonly();
+  readonly libraryBranchTransfers = this.libraryBranchTransfersSignal.asReadonly();
   readonly auditLogs = this.auditLogsSignal.asReadonly();
   readonly libraryStockTakes = this.libraryStockTakesSignal.asReadonly();
   readonly libraryStockTakeEntries = this.libraryStockTakeEntriesSignal.asReadonly();
@@ -1982,6 +1977,8 @@ export class TrainingManagerDataService {
         this.libraryCalendarEventsSignal.set(bootstrap.libraryCalendarEvents ?? []);
         this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
         this.libraryAuthoritiesSignal.set(bootstrap.libraryAuthorities ?? []);
+        this.libraryBranchesSignal.set(bootstrap.libraryBranches ?? []);
+        this.libraryBranchTransfersSignal.set(bootstrap.libraryBranchTransfers ?? []);
         this.auditLogsSignal.set(bootstrap.auditLogs ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
@@ -4223,6 +4220,8 @@ export class TrainingManagerDataService {
           this.libraryCalendarEventsSignal.set(bootstrap.libraryCalendarEvents ?? []);
           this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
           this.libraryAuthoritiesSignal.set(bootstrap.libraryAuthorities ?? []);
+          this.libraryBranchesSignal.set(bootstrap.libraryBranches ?? []);
+          this.libraryBranchTransfersSignal.set(bootstrap.libraryBranchTransfers ?? []);
           this.auditLogsSignal.set(bootstrap.auditLogs ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
@@ -4669,6 +4668,45 @@ export class TrainingManagerDataService {
   // createLibraryAuthority above for turning a chosen hit into a saved local record).
   lookupLibraryAuthority(type: LibraryAuthorityType, query: string): Observable<LibraryAuthorityLookupResult[]> {
     return this.backend.lookupLibraryAuthority(type, query);
+  }
+
+  createLibraryBranch(input: LibraryBranchInput): Observable<LibraryBranchRecord> {
+    return this.backend.createLibraryBranch(input).pipe(
+      tap((branch) => this.libraryBranchesSignal.update((branches) => [...branches, branch])),
+    );
+  }
+
+  updateLibraryBranch(branchId: string, input: LibraryBranchInput): Observable<LibraryBranchRecord> {
+    return this.backend.updateLibraryBranch(branchId, input).pipe(
+      tap((branch) => this.libraryBranchesSignal.update((branches) => branches.map((entry) => (entry.id === branch.id ? branch : entry)))),
+    );
+  }
+
+  deleteLibraryBranch(branchId: string): Observable<void> {
+    return this.backend.deleteLibraryBranch(branchId).pipe(
+      tap(() => this.libraryBranchesSignal.update((branches) => branches.filter((entry) => entry.id !== branchId))),
+    );
+  }
+
+  createLibraryBranchTransfer(input: LibraryBranchTransferInput): Observable<LibraryBranchTransferRecord> {
+    return this.backend.createLibraryBranchTransfer(input).pipe(
+      tap((transfer) => this.libraryBranchTransfersSignal.update((transfers) => [...transfers, transfer])),
+    );
+  }
+
+  completeLibraryBranchTransfer(transferId: string): Observable<LibraryBranchTransferRecord> {
+    return this.backend.completeLibraryBranchTransfer(transferId).pipe(
+      tap((transfer) => {
+        this.libraryBranchTransfersSignal.update((transfers) => transfers.map((entry) => (entry.id === transfer.id ? transfer : entry)));
+        this.libraryItemCopiesSignal.update((copies) => copies.map((copy) => (copy.id === transfer.copyId ? { ...copy, location: transfer.toBranchId } : copy)));
+      }),
+    );
+  }
+
+  cancelLibraryBranchTransfer(transferId: string): Observable<LibraryBranchTransferRecord> {
+    return this.backend.cancelLibraryBranchTransfer(transferId).pipe(
+      tap((transfer) => this.libraryBranchTransfersSignal.update((transfers) => transfers.map((entry) => (entry.id === transfer.id ? transfer : entry)))),
+    );
   }
 
   createLibraryBudget(input: LibraryBudgetInput): Observable<LibraryBudgetRecord> {
