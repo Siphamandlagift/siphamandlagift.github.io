@@ -14821,6 +14821,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
       display: grid;
       gap: 0.2rem;
       min-width: 0;
+      font-size: 0.8rem;
     }
 
     .training-provider-primary {
@@ -14846,6 +14847,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
     .training-provider-name {
       font-weight: 700;
       color: #173446;
+      font-size: 0.82rem;
     }
 
     .training-provider-actions-cell .admin-user-actions {
@@ -15146,30 +15148,28 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
       border-radius: 8px;
     }
 
-    .library-catalog-row .training-provider-name {
-      font-size: 0.82rem;
+    .library-catalog-row .admin-genre-tag {
+      margin-top: 0;
     }
 
-    .library-catalog-row .training-provider-cell {
-      font-size: 0.8rem;
-    }
-
-    .library-catalog-row .provider-status-pill {
+    /* These were catalog-only once — now applied to every .training-provider-row (Borrower
+       Lookup, Checkout, Acquisitions, Training Providers, Stock Takes, etc.) so the smaller,
+       denser text the catalog already used is consistent everywhere this row pattern appears. */
+    .training-provider-row .provider-status-pill {
       font-size: 0.68rem;
       padding: 0.15rem 0.5rem;
     }
 
-    .library-catalog-row .admin-genre-tag {
-      margin-top: 0;
+    .training-provider-row .admin-genre-tag {
       font-size: 0.68rem;
     }
 
-    .library-catalog-row .admin-user-actions {
+    .training-provider-row .admin-user-actions {
       gap: 0.3rem;
       flex-wrap: nowrap;
     }
 
-    .library-catalog-row .admin-user-actions .admin-inline-btn {
+    .training-provider-row .admin-user-actions .admin-inline-btn {
       padding: 0.25rem 0.5rem;
       font-size: 0.68rem;
       min-height: 1.5rem;
