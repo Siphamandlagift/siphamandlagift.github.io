@@ -1,4 +1,3 @@
-  // ...existing imports and type definitions...
 import { ChangeDetectionStrategy, Component, computed, effect, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -1143,10 +1142,12 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       </span>
                     }
                   </div>
-                  <label>
-                    OFO Code
-                    <input type="text" formControlName="ofoCode" list="ofoCodeOptions" placeholder="Search job title or code…" autocomplete="off" />
-                  </label>
+                  @if (!libraryOnlyPlan()) {
+                    <label>
+                      OFO Code
+                      <input type="text" formControlName="ofoCode" list="ofoCodeOptions" placeholder="Search job title or code…" autocomplete="off" />
+                    </label>
+                  }
                   <label>
                     Race
                     <select formControlName="race" style="width: 100%; background: #fffbe6; border: 2px solid #f9c74f; color: #222; padding: 8px; margin-top: 4px; display: block;">
@@ -1259,10 +1260,12 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       }
                     </select>
                   </label>
-                  <label>
-                    Group
-                    <input type="text" formControlName="group" />
-                  </label>
+                  @if (!libraryOnlyPlan()) {
+                    <label>
+                      Group
+                      <input type="text" formControlName="group" />
+                    </label>
+                  }
                   <label>
                     Start Date
                     <input type="date" formControlName="dateEnrolled" />
@@ -1428,10 +1431,12 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       </span>
                     }
                   </div>
-                  <label>
-                    OFO Code
-                    <input type="text" formControlName="ofoCode" list="ofoCodeOptions" placeholder="Search job title or code…" autocomplete="off" />
-                  </label>
+                  @if (!libraryOnlyPlan()) {
+                    <label>
+                      OFO Code
+                      <input type="text" formControlName="ofoCode" list="ofoCodeOptions" placeholder="Search job title or code…" autocomplete="off" />
+                    </label>
+                  }
                   <label>
                     Race
                     <select formControlName="race" style="width: 100%; background: #fffbe6; border: 2px solid #f9c74f; color: #222; padding: 8px; margin-top: 4px; display: block;">
@@ -1544,10 +1549,12 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       }
                     </select>
                   </label>
-                  <label>
-                    <span class="required-label">Group <span class="required-marker" aria-hidden="true">*</span></span>
-                    <input type="text" formControlName="group" />
-                  </label>
+                  @if (!libraryOnlyPlan()) {
+                    <label>
+                      <span class="required-label">Group <span class="required-marker" aria-hidden="true">*</span></span>
+                      <input type="text" formControlName="group" />
+                    </label>
+                  }
                   <label>
                     <span class="required-label">Start Date <span class="required-marker" aria-hidden="true">*</span></span>
                     <input type="date" formControlName="dateEnrolled" />
@@ -24018,6 +24025,16 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
   }
 
+  // Group is Validators.required on the shared UserFormGroup shape (see createUserForm) because
+  // every normal LMS plan needs it for skills-development reporting — but a library-only plan has
+  // no such reporting, so the field is hidden there (see the template) and must stop being
+  // required too, or saving gets blocked by a field nobody can fill in.
+  private applyGroupRequirement(form: UserFormGroup) {
+    const groupControl = form.controls.group;
+    groupControl.setValidators(this.libraryOnlyPlan() ? [] : [Validators.required]);
+    groupControl.updateValueAndValidity();
+  }
+
   openUserEditor(student: EnrollmentStudent) {
     this.editingUserId.set(student.id);
     this.userEditForm.setValue({
@@ -24052,10 +24069,12 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       managerAccess: student.role === 'manager' ? 'Yes' : 'No',
       isAdmin: student.isAdmin ? 'Yes' : 'No',
     });
+    this.applyGroupRequirement(this.userEditForm);
   }
 
   openSingleUserForm() {
     this.resetUserForm(this.singleUserForm);
+    this.applyGroupRequirement(this.singleUserForm);
     this.singleUserTone.set('success');
     this.singleUserMessage.set('');
     this.showSingleUserModal.set(true);
