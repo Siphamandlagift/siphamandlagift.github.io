@@ -1488,6 +1488,16 @@ export type AuthAccountRecord = {
   // feeds the Super Admin Reporting tab's "number of logins" column (summed across a company's
   // accounts). Absent on any account that hasn't logged in since this field shipped.
   loginCount?: number;
+  // TOTP multi-factor auth (RFC 6238) — see totp.ts and repository.ts's resolveRoles/
+  // finalizeMfaLogin. mfaSecretEncrypted is set as soon as enrollment starts (AES-256-GCM, see
+  // encryption.ts — never the raw base32 secret) but mfaEnabled only flips to true once the first
+  // code is confirmed, so an abandoned enrollment never gates login.
+  mfaEnabled?: boolean;
+  mfaSecretEncrypted?: string | null;
+  // sha256 hashes (see auth-utils.ts's hashBackupCode) — each one removed from this array the
+  // first time it's used, so a leaked list can't be replayed.
+  mfaBackupCodeHashes?: string[];
+  mfaEnabledAt?: string | null;
 };
 
 export type PasswordResetTokenRecord = {
@@ -1503,6 +1513,42 @@ export type PasswordResetTokenRecord = {
   // before this record's own company-scoped repository can be constructed.
   companyId: string;
 };
+
+export type MfaStatusResponse = {
+  enabled: boolean;
+};
+
+export type MfaEnrollmentStartResponse = {
+  secretBase32: string;
+  // A server-rendered PNG data URL (see server.ts's existing certificate-pdf.ts QRCode.toDataURL
+  // usage) — the client never has to render a QR code itself.
+  qrCodeDataUrl: string;
+  issuer: string;
+  accountLabel: string;
+};
+
+export type MfaEnrollmentConfirmResult =
+  | { status: 'invalid-code' }
+  // Shown exactly once — the server never returns these again after this response.
+  | { status: 'confirmed'; backupCodes: string[] };
+
+export type MfaDisableResult = 'invalid-code' | 'disabled';
+
+// Audit trail — a deliberately bounded set of security-relevant events (auth, MFA, credential and
+// access-control changes), not a general-purpose activity log of every CRUD action in the app.
+// See repository.ts's recordAuditLog and server.ts's call sites for the exact event list.
+export type AuditLogEntry = {
+  id: string;
+  action: string;
+  actorEmail: string | null;
+  actorRole: LoginRole | null;
+  summary: string;
+  entityType?: string | null;
+  entityId?: string | null;
+  createdAt: string;
+};
+
+export type AuditLogRecordInput = Omit<AuditLogEntry, 'id' | 'createdAt'>;
 
 export type QuizSubmissionAnswerRecord = {
   questionId: string;
@@ -1570,6 +1616,7 @@ export type LmsDataStore = {
   libraryCalendarEvents: LibraryCalendarEventRecord[];
   libraryHelpTickets: LibraryHelpTicketRecord[];
   libraryAuthorities: LibraryAuthorityRecord[];
+  auditLogs: AuditLogEntry[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1692,6 +1739,10 @@ export type LmsBootstrapResponse = {
   // Authority control register (author/subject headings) — flat, ownerless, both roles see it
   // all, same reasoning as librarySuppliers above.
   libraryAuthorities: LibraryAuthorityRecord[];
+  // Administrator only (see getBootstrap) — a training manager session gets an empty array here,
+  // same restriction as libraryCheckouts/libraryHolds above, since audit entries can name any
+  // user in the company, not just that manager's own team.
+  auditLogs: AuditLogEntry[];
 };
 
 export type StudentSnapshotResponse = {

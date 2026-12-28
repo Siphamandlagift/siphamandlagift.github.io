@@ -615,6 +615,41 @@ export type LibraryAuthorityLookupResult = {
   variants: string[];
 };
 
+// Security audit trail — mirrors the server's identical AuditLogEntry (contracts.ts). Admin-only,
+// see LmsBootstrapResponse.auditLogs' own comment in lms-backend.service.ts.
+export type AuditLogEntry = {
+  id: string;
+  action: string;
+  actorEmail: string | null;
+  actorRole: 'administrator' | 'training-manager' | 'student' | null;
+  summary: string;
+  entityType?: string | null;
+  entityId?: string | null;
+  createdAt: string;
+};
+
+// Self-service MFA management (see server/src/contracts.ts's identical types). These don't ride
+// along in bootstrap — fetched on demand from the Settings panel, same as HR integration config.
+export type MfaStatusResponse = {
+  enabled: boolean;
+};
+
+export type MfaEnrollmentStartResponse = {
+  secretBase32: string;
+  qrCodeDataUrl: string;
+  issuer: string;
+  accountLabel: string;
+};
+
+export type MfaEnrollmentConfirmResponse = {
+  status: 'confirmed';
+  backupCodes: string[];
+};
+
+export type MfaDisableResponse = {
+  status: 'disabled';
+};
+
 export type LibraryCheckoutStatus = 'checked-out' | 'returned';
 
 export type LibraryFineStatus = 'none' | 'owed' | 'waived' | 'paid';
@@ -1173,6 +1208,9 @@ export class TrainingManagerDataService {
   // Authority control register — flat, ownerless, same "both roles see it all" visibility as
   // librarySuppliers above.
   private readonly libraryAuthoritiesSignal = signal<LibraryAuthorityRecord[]>([]);
+  // Administrator only — empty for a training manager (see LmsBootstrapResponse.auditLogs' own
+  // comment server-side and in lms-backend.service.ts).
+  private readonly auditLogsSignal = signal<AuditLogEntry[]>([]);
   // Readable by every role (admin, manager, student) — same visibility as libraryResources/
   // libraryAvailableCopies above, since this backs the student-facing Digital Repository display
   // too, not just the admin's own management UI.
@@ -1432,6 +1470,7 @@ export class TrainingManagerDataService {
   readonly librarySerialIssues = this.librarySerialIssuesSignal.asReadonly();
   readonly libraryItemCopies = this.libraryItemCopiesSignal.asReadonly();
   readonly libraryAuthorities = this.libraryAuthoritiesSignal.asReadonly();
+  readonly auditLogs = this.auditLogsSignal.asReadonly();
   readonly libraryStockTakes = this.libraryStockTakesSignal.asReadonly();
   readonly libraryStockTakeEntries = this.libraryStockTakeEntriesSignal.asReadonly();
   readonly libraryDigitalRepositoryItems = this.libraryDigitalRepositoryItemsSignal.asReadonly();
@@ -1943,6 +1982,7 @@ export class TrainingManagerDataService {
         this.libraryCalendarEventsSignal.set(bootstrap.libraryCalendarEvents ?? []);
         this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
         this.libraryAuthoritiesSignal.set(bootstrap.libraryAuthorities ?? []);
+        this.auditLogsSignal.set(bootstrap.auditLogs ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -4183,6 +4223,7 @@ export class TrainingManagerDataService {
           this.libraryCalendarEventsSignal.set(bootstrap.libraryCalendarEvents ?? []);
           this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
           this.libraryAuthoritiesSignal.set(bootstrap.libraryAuthorities ?? []);
+          this.auditLogsSignal.set(bootstrap.auditLogs ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no

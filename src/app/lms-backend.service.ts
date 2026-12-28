@@ -76,6 +76,11 @@ import type {
   LibraryCalendarEventRecord,
   LibraryHelpTicketInput,
   LibraryHelpTicketRecord,
+  AuditLogEntry,
+  MfaStatusResponse,
+  MfaEnrollmentStartResponse,
+  MfaEnrollmentConfirmResponse,
+  MfaDisableResponse,
 } from './training-manager-data.service';
 import type {
   IssuedCertificate,
@@ -173,6 +178,10 @@ export type LmsBootstrapResponse = {
   libraryStockTakes?: LibraryStockTakeRecord[];
   libraryStockTakeEntries?: LibraryStockTakeEntryRecord[];
   libraryAuthorities?: LibraryAuthorityRecord[];
+  // Administrator only — empty/absent for a training manager or student, same restriction as
+  // libraryCheckouts above (see getBootstrap server-side): entries can name any user in the
+  // company, not just that manager's own team.
+  auditLogs?: AuditLogEntry[];
   // Added by the server's /api/bootstrap route handler — true exactly when `plan` above is
   // 'library' (see SubscriptionPlan's own comment server-side), not an independent toggle.
   libraryManagementEnabled?: boolean;
@@ -313,8 +322,13 @@ export type ResolveRolesEntry = {
   token: string;
 };
 
-export type ResolveRolesResponse = {
-  roles: ResolveRolesEntry[];
+export type ResolveRolesResponse =
+  | { mfaRequired: true; challengeToken: string }
+  | { mfaRequired: false; roles: ResolveRolesEntry[] };
+
+export type MfaVerifyRequest = {
+  challengeToken: string;
+  code: string;
 };
 
 export type SwitchableRolesResponse = {
@@ -452,6 +466,26 @@ export class LmsBackendService {
 
   resolveRoles(input: ResolveRolesRequest): Observable<ResolveRolesResponse> {
     return this.http.post<ResolveRolesResponse>(`${this.config.baseUrl}/auth/resolve-roles`, input);
+  }
+
+  verifyMfaCode(input: MfaVerifyRequest): Observable<ResolveRolesResponse> {
+    return this.http.post<ResolveRolesResponse>(`${this.config.baseUrl}/auth/mfa/verify`, input);
+  }
+
+  getMfaStatus(): Observable<MfaStatusResponse> {
+    return this.http.get<MfaStatusResponse>(`${this.config.baseUrl}/auth/mfa/status`);
+  }
+
+  startMfaEnrollment(): Observable<MfaEnrollmentStartResponse> {
+    return this.http.post<MfaEnrollmentStartResponse>(`${this.config.baseUrl}/auth/mfa/enroll/start`, {});
+  }
+
+  confirmMfaEnrollment(code: string): Observable<MfaEnrollmentConfirmResponse> {
+    return this.http.post<MfaEnrollmentConfirmResponse>(`${this.config.baseUrl}/auth/mfa/enroll/confirm`, { code });
+  }
+
+  disableMfa(code: string): Observable<MfaDisableResponse> {
+    return this.http.post<MfaDisableResponse>(`${this.config.baseUrl}/auth/mfa/disable`, { code });
   }
 
   getSwitchableRoles(): Observable<SwitchableRolesResponse> {

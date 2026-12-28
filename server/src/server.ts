@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
 import { getStorage } from 'firebase-admin/storage';
 import { createDefaultData } from './default-data.js';
-import { buildAdministratorDirectory, createLmsRepository, isCallerTheApprover, isOfferingDeadlinePassedForStudent, KpiApprovalAuthorizationError, maskAssessmentAnswerKey, type LmsRepository } from './repository.js';
+import { buildAdministratorDirectory, createLmsRepository, isCallerTheApprover, isOfferingDeadlinePassedForStudent, KpiApprovalAuthorizationError, maskAssessmentAnswerKey, type LmsRepository, type ResolvedRoleEntry } from './repository.js';
 import { PasswordResetEmailService } from './email-service.js';
 import { isStrongPassword, passwordPolicyMessage } from './auth-utils.js';
 import {
@@ -47,7 +47,7 @@ import {
   getActiveOutgoingInterlibraryLoanCounts,
 } from './interlibrary-loan-repository.js';
 import { isFeatureAllowedForPlan, type GatedFeature } from './plan-features.js';
-import type { AuthAccountRecord, CertificateVerificationResult, EnrollmentStudentRecord, InterlibraryLoanRequestRecord, IssuedCertificateRecord, SubscriptionPlan } from './contracts.js';
+import type { AuditLogRecordInput, AuthAccountRecord, CertificateVerificationResult, EnrollmentStudentRecord, InterlibraryLoanRequestRecord, IssuedCertificateRecord, SubscriptionPlan } from './contracts.js';
 import { renderCourseCompletionCertificatePdf } from './certificate-pdf.js';
 
 // Augments Express's Request with the per-request state the middleware chain below attaches
@@ -149,6 +149,11 @@ const publicPaths = new Set([
   '/api/branding',
   '/api/auth/login',
   '/api/auth/resolve-roles',
+  // The second step of an MFA-gated login — no bearer token exists yet at this point (that's the
+  // whole reason it's a separate step), so this has to be public too. It authenticates itself via
+  // the short-lived challengeToken the resolve-roles step issued (verified inside the route
+  // handler, same jwtSecret, not via requireAuth's Authorization-header check).
+  '/api/auth/mfa/verify',
   '/api/auth/sso/microsoft/start',
   '/api/auth/sso/microsoft/callback',
   '/api/auth/password-reset/request',
@@ -1546,6 +1551,15 @@ const switchRoleRequestSchema = z.object({
   targetRole: z.enum(['administrator', 'training-manager', 'student']),
 });
 
+const mfaVerifyRequestSchema = z.object({
+  challengeToken: z.string().min(1),
+  code: z.string().min(1),
+});
+
+const mfaCodeRequestSchema = z.object({
+  code: z.string().min(1),
+});
+
 const passwordResetRequestSchema = z.object({
   email: z.string().email(),
 });
@@ -1699,6 +1713,9 @@ const loginRateLimiter = rateLimit({
 
 app.use('/api/auth/login', loginRateLimiter);
 app.use('/api/auth/resolve-roles', loginRateLimiter);
+// A 6-digit TOTP/backup code is far more brute-forceable than a password — same limiter as the
+// credential-entry step above.
+app.use('/api/auth/mfa/verify', loginRateLimiter);
 
 // --- FILE UPLOAD ---
 // Auto-detect the Firebase Storage bucket from the runtime FIREBASE_CONFIG when
@@ -2619,7 +2636,17 @@ app.put('/api/admin/hr-integration', requireAdministrator, requirePlanFeature('a
   try {
     const repository = request.repository!;
     const payload = hrIntegrationConfigUpdateSchema.parse(request.body);
-    response.json(await repository.updateHrIntegrationConfig(payload));
+    const result = await repository.updateHrIntegrationConfig(payload);
+
+    const actorIdentity = getAuthenticatedIdentity(request);
+    void repository.recordAuditLog({
+      action: 'admin.hr-integration.updated',
+      actorEmail: actorIdentity?.email ?? null,
+      actorRole: actorIdentity?.role as AuditLogRecordInput['actorRole'] ?? null,
+      summary: `${actorIdentity?.email ?? 'An administrator'} updated the HR system integration settings.`,
+    }).catch(() => {});
+
+    response.json(result);
   } catch (error) {
     next(error);
   }
@@ -2721,6 +2748,53 @@ app.post('/api/auth/login', async (request, response, next) => {
   }
 });
 
+// Shared by /api/auth/resolve-roles (MFA not required) and /api/auth/mfa/verify (MFA required
+// and just confirmed) — both end up with the same plain ResolvedRoleEntry[] from the repository
+// and need the same plan-filtering/dual-access-student/token-minting treatment before a response
+// can go out. Returns null when no role survives the plan filter (caller responds 401).
+async function finalizeLoginRoles(companyId: string, repository: LmsRepository, resolvedRoles: ResolvedRoleEntry[]) {
+  // No Training Manager profile at all on a Starter plan — dropped before any of the logic
+  // below, so a multi-role account (e.g. training-manager + student) simply never offers the
+  // training-manager option rather than needing to be filtered out of it separately.
+  let roles = isFeatureAllowedForPlan(await getCompanyPlan(companyId), 'training-manager-profile')
+    ? resolvedRoles
+    : resolvedRoles.filter((entry) => entry.role !== 'training-manager');
+
+  if (roles.length === 0) {
+    return null;
+  }
+
+  // Administrators and training managers always land on their own student workspace first —
+  // give them a real, persistent linked profile right away if they don't already have one.
+  const elevatedEntry = roles.find((r) => r.role === 'administrator') ?? roles.find((r) => r.role === 'training-manager');
+  if (elevatedEntry && !roles.some((r) => r.role === 'student')) {
+    const ensured = await repository.ensureSwitchStudentProfile(elevatedEntry.email);
+    if (ensured) {
+      roles = [
+        ...roles,
+        {
+          role: 'student' as const,
+          route: '/student-profile',
+          username: elevatedEntry.username,
+          email: elevatedEntry.email,
+          studentId: ensured.studentId,
+        },
+      ];
+    }
+  }
+
+  const companyUrlSlug = await getCompanyUrlSlug(companyId);
+  return roles.map((r) => ({
+    ...r,
+    companyUrlSlug,
+    token: jwt.sign(
+      { role: r.role, username: r.username, email: r.email, studentId: r.studentId, companyId },
+      jwtSecret,
+      { expiresIn: jwtExpiresIn },
+    ),
+  }));
+}
+
 app.post('/api/auth/resolve-roles', async (request, response, next) => {
   try {
     const credentials = resolveRolesRequestSchema.parse(request.body);
@@ -2728,19 +2802,19 @@ app.post('/api/auth/resolve-roles', async (request, response, next) => {
 
     let companyId: string | null = null;
     let repository: LmsRepository | null = null;
-    let roles: Awaited<ReturnType<LmsRepository['resolveRoles']>> = [];
+    let outcome: Awaited<ReturnType<LmsRepository['resolveRoles']>> | null = null;
     for (const candidateCompanyId of candidateCompanyIds) {
       const candidateRepository = createLmsRepository(candidateCompanyId);
-      const candidateRoles = await candidateRepository.resolveRoles(credentials);
-      if (candidateRoles.length > 0) {
+      const candidateOutcome = await candidateRepository.resolveRoles(credentials);
+      if (candidateOutcome.status === 'mfa-required' || (candidateOutcome.status === 'ok' && candidateOutcome.roles.length > 0)) {
         companyId = candidateCompanyId;
         repository = candidateRepository;
-        roles = candidateRoles;
+        outcome = candidateOutcome;
         break;
       }
     }
 
-    if (!companyId || !repository) {
+    if (!companyId || !repository || !outcome) {
       response.status(401).json({ message: 'Invalid login credentials.' });
       return;
     }
@@ -2752,49 +2826,190 @@ app.post('/api/auth/resolve-roles', async (request, response, next) => {
       return;
     }
 
-    // No Training Manager profile at all on a Starter plan — dropped before any of the logic
-    // below, so a multi-role account (e.g. training-manager + student) simply never offers the
-    // training-manager option rather than needing to be filtered out of it separately.
-    if (!isFeatureAllowedForPlan(await getCompanyPlan(companyId), 'training-manager-profile')) {
-      roles = roles.filter((entry) => entry.role !== 'training-manager');
+    if (outcome.status === 'mfa-required') {
+      const challengeToken = jwt.sign(
+        { mfaChallenge: true, companyId, accountIds: outcome.accountIds },
+        jwtSecret,
+        { expiresIn: '5m' },
+      );
+      response.json({ mfaRequired: true, challengeToken });
+      return;
     }
 
-    if (roles.length === 0) {
+    if (outcome.status !== 'ok') {
       response.status(401).json({ message: 'Invalid login credentials.' });
       return;
     }
 
-    // Administrators and training managers always land on their own student workspace first —
-    // give them a real, persistent linked profile right away if they don't already have one.
-    const elevatedEntry = roles.find((r) => r.role === 'administrator') ?? roles.find((r) => r.role === 'training-manager');
-    if (elevatedEntry && !roles.some((r) => r.role === 'student')) {
-      const ensured = await repository.ensureSwitchStudentProfile(elevatedEntry.email);
-      if (ensured) {
-        roles = [
-          ...roles,
-          {
-            role: 'student' as const,
-            route: '/student-profile',
-            username: elevatedEntry.username,
-            email: elevatedEntry.email,
-            studentId: ensured.studentId,
-          },
-        ];
-      }
+    const rolesWithTokens = await finalizeLoginRoles(companyId, repository, outcome.roles);
+    if (!rolesWithTokens) {
+      response.status(401).json({ message: 'Invalid login credentials.' });
+      return;
     }
 
-    const companyUrlSlug = await getCompanyUrlSlug(companyId);
-    const rolesWithTokens = roles.map((r) => ({
-      ...r,
-      companyUrlSlug,
-      token: jwt.sign(
-        { role: r.role, username: r.username, email: r.email, studentId: r.studentId, companyId },
-        jwtSecret,
-        { expiresIn: jwtExpiresIn },
-      ),
-    }));
+    void repository.recordAuditLog({
+      action: 'auth.login.success',
+      actorEmail: rolesWithTokens[0]?.email ?? null,
+      actorRole: rolesWithTokens[0]?.role ?? null,
+      summary: `${rolesWithTokens[0]?.email ?? credentials.username} signed in.`,
+    }).catch(() => {});
 
-    response.json({ roles: rolesWithTokens });
+    response.json({ mfaRequired: false, roles: rolesWithTokens });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/auth/mfa/verify', async (request, response, next) => {
+  try {
+    const { challengeToken, code } = mfaVerifyRequestSchema.parse(request.body);
+
+    let challengePayload: { mfaChallenge?: unknown; companyId?: unknown; accountIds?: unknown };
+    try {
+      challengePayload = jwt.verify(challengeToken, jwtSecret) as typeof challengePayload;
+    } catch {
+      response.status(401).json({ message: 'This verification step has expired. Please log in again.' });
+      return;
+    }
+
+    const companyId = typeof challengePayload.companyId === 'string' ? challengePayload.companyId : null;
+    const accountIds = Array.isArray(challengePayload.accountIds)
+      ? challengePayload.accountIds.filter((id): id is string => typeof id === 'string')
+      : [];
+    if (!challengePayload.mfaChallenge || !companyId || accountIds.length === 0) {
+      response.status(401).json({ message: 'Invalid verification request. Please log in again.' });
+      return;
+    }
+
+    if (!(await getCompanySubscriptionContext(companyId)).active) {
+      response.status(403).json({ message: "Your company's SkillsConnect subscription has expired. Please contact your administrator.", reason: 'subscription-inactive' });
+      return;
+    }
+
+    const repository = createLmsRepository(companyId);
+    const outcome = await repository.finalizeMfaLogin(accountIds, code);
+
+    if (outcome.status !== 'ok') {
+      void repository.recordAuditLog({
+        action: 'auth.mfa.verify-failed',
+        actorEmail: null,
+        actorRole: null,
+        summary: 'A sign-in attempt entered an incorrect multi-factor code.',
+      }).catch(() => {});
+      response.status(401).json({ message: 'That code is incorrect or has expired.' });
+      return;
+    }
+
+    const rolesWithTokens = await finalizeLoginRoles(companyId, repository, outcome.roles);
+    if (!rolesWithTokens) {
+      response.status(401).json({ message: 'Invalid login credentials.' });
+      return;
+    }
+
+    void repository.recordAuditLog({
+      action: 'auth.login.success',
+      actorEmail: rolesWithTokens[0]?.email ?? null,
+      actorRole: rolesWithTokens[0]?.role ?? null,
+      summary: `${rolesWithTokens[0]?.email ?? 'A user'} signed in (multi-factor verified).`,
+    }).catch(() => {});
+
+    response.json({ mfaRequired: false, roles: rolesWithTokens });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Self-service multi-factor auth management — every route below operates on the CALLER'S OWN
+// account only (identity.email off their own already-verified session), same "you can only act
+// on yourself" boundary as /api/auth/change-password above. The data model supports MFA for any
+// role, but this pass only wires up the enroll/disable UI on the admin profile's Settings panel
+// (see admin-profile.component.ts) — a training manager/student could call these directly, but
+// nothing in their own UI surfaces them yet.
+app.get('/api/auth/mfa/status', async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+
+    response.json(await request.repository.getMfaStatus(identity.email));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/auth/mfa/enroll/start', async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+
+    const result = await request.repository.startMfaEnrollment(identity.email);
+    if (!result) {
+      response.status(404).json({ message: 'No account found.' });
+      return;
+    }
+
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/auth/mfa/enroll/confirm', async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+
+    const { code } = mfaCodeRequestSchema.parse(request.body);
+    const result = await request.repository.confirmMfaEnrollment(identity.email, code);
+    if (result.status === 'invalid-code') {
+      response.status(400).json({ message: 'That code is incorrect. Please try again.' });
+      return;
+    }
+
+    void request.repository.recordAuditLog({
+      action: 'auth.mfa.enabled',
+      actorEmail: identity.email,
+      actorRole: identity.role as AuditLogRecordInput['actorRole'],
+      summary: `${identity.email} enabled multi-factor authentication.`,
+    }).catch(() => {});
+
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/auth/mfa/disable', async (request, response, next) => {
+  try {
+    const identity = getAuthenticatedIdentity(request);
+    if (!identity || !request.repository) {
+      response.status(401).json({ message: 'Authentication required.' });
+      return;
+    }
+
+    const { code } = mfaCodeRequestSchema.parse(request.body);
+    const result = await request.repository.disableMfa(identity.email, code);
+    if (result === 'invalid-code') {
+      response.status(400).json({ message: 'That code is incorrect.' });
+      return;
+    }
+
+    void request.repository.recordAuditLog({
+      action: 'auth.mfa.disabled',
+      actorEmail: identity.email,
+      actorRole: identity.role as AuditLogRecordInput['actorRole'],
+      summary: `${identity.email} disabled multi-factor authentication.`,
+    }).catch(() => {});
+
+    response.json({ status: result });
   } catch (error) {
     next(error);
   }
@@ -3230,14 +3445,22 @@ app.post('/api/auth/password-reset/confirm', async (request, response, next) => 
   try {
     const payload = passwordResetConfirmSchema.parse(request.body);
     const confirmCompanyId = await resolveCompanyIdForPasswordResetToken(payload.token);
-    const result = confirmCompanyId
-      ? await createLmsRepository(confirmCompanyId).resetPassword(payload.token, payload.password)
+    const confirmRepository = confirmCompanyId ? createLmsRepository(confirmCompanyId) : null;
+    const result = confirmRepository
+      ? await confirmRepository.resetPassword(payload.token, payload.password)
       : null;
 
     if (!result) {
       response.status(400).json({ message: 'This password reset link is invalid or has expired.' });
       return;
     }
+
+    void confirmRepository!.recordAuditLog({
+      action: 'auth.password.reset-completed',
+      actorEmail: result.email,
+      actorRole: result.role as AuditLogRecordInput['actorRole'],
+      summary: `${result.email} completed a password reset.`,
+    }).catch(() => {});
 
     response.json({
       message: 'Password updated successfully.',
@@ -3271,6 +3494,13 @@ app.post('/api/auth/change-password', async (request, response, next) => {
       return;
     }
 
+    void request.repository.recordAuditLog({
+      action: 'auth.password.changed',
+      actorEmail: result.email,
+      actorRole: result.role as AuditLogRecordInput['actorRole'],
+      summary: `${result.email} changed their password.`,
+    }).catch(() => {});
+
     response.json({
       message: 'Password updated successfully.',
       username: result.username,
@@ -3298,6 +3528,17 @@ app.post('/api/auth/managed-users/credentials', requireAdministrator, async (req
 
     const usage = await getCompanyUsage(request.authIdentity!.companyId!);
     const result = await repository.upsertManagedUserCredentials(allowedUsers, usage?.licenseLimit);
+
+    if (allowedUsers.length > 0) {
+      const actorIdentity = getAuthenticatedIdentity(request);
+      void repository.recordAuditLog({
+        action: 'admin.managed-users.credentials-updated',
+        actorEmail: actorIdentity?.email ?? null,
+        actorRole: actorIdentity?.role as AuditLogRecordInput['actorRole'] ?? null,
+        summary: `${actorIdentity?.email ?? 'An administrator'} set or updated credentials for ${allowedUsers.length} user(s).`,
+      }).catch(() => {});
+    }
+
     response.json({ ...result, skipped: result.skipped + blockedByPlan, skippedByPlan: blockedByPlan });
   } catch (error) {
     next(error);
@@ -4552,6 +4793,16 @@ app.delete('/api/library/resources/:resourceId', requireAdministrator, requireLi
       return;
     }
 
+    const actorIdentity = getAuthenticatedIdentity(request);
+    void repository.recordAuditLog({
+      action: 'library.resource.deleted',
+      actorEmail: actorIdentity?.email ?? null,
+      actorRole: actorIdentity?.role as AuditLogRecordInput['actorRole'] ?? null,
+      summary: `${actorIdentity?.email ?? 'An administrator'} deleted a library catalog resource.`,
+      entityType: 'libraryResource',
+      entityId: request.params['resourceId'] as string,
+    }).catch(() => {});
+
     response.status(204).end();
   } catch (error) {
     next(error);
@@ -4953,6 +5204,17 @@ app.delete('/api/library/authorities/:authorityId', requireAdministrator, requir
       response.status(409).json({ message: 'This authority record is linked to one or more catalog resources — unlink those first.' });
       return;
     }
+
+    const actorIdentity = getAuthenticatedIdentity(request);
+    void repository.recordAuditLog({
+      action: 'library.authority.deleted',
+      actorEmail: actorIdentity?.email ?? null,
+      actorRole: actorIdentity?.role as AuditLogRecordInput['actorRole'] ?? null,
+      summary: `${actorIdentity?.email ?? 'An administrator'} deleted an authority-control record.`,
+      entityType: 'libraryAuthority',
+      entityId: request.params['authorityId'] as string,
+    }).catch(() => {});
+
     response.status(204).end();
   } catch (error) {
     next(error);

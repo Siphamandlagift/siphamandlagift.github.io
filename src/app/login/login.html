@@ -71,6 +71,30 @@
 			</div>
 		}
 
+		@if (loginStep === 'mfa') {
+			<h2 class="login-title">Enter your verification code</h2>
+			<p class="login-role-hint">Open your authenticator app and enter the 6-digit code, or use a backup code.</p>
+			<form (ngSubmit)="submitMfaCode()" #mfaForm="ngForm" autocomplete="off">
+				<div class="field-group">
+					<label class="field-label" for="mfaCode">Verification code</label>
+					<div class="input-wrap">
+						<span class="field-icon">
+							<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path fill="#6366f1" d="M12 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm6-8h-1V7a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2Zm-6-4a3 3 0 0 1 3 3v2H9V8a3 3 0 0 1 3-3Z"/></svg>
+						</span>
+						<input type="text" inputmode="numeric" autocomplete="one-time-code" id="mfaCode" name="mfaCode" [(ngModel)]="mfaCode" required placeholder="123456 or a backup code" />
+					</div>
+				</div>
+				<button type="submit" class="login-btn" [disabled]="!mfaForm.form.valid || verifyingMfa">
+					<span>{{ verifyingMfa ? 'Verifying...' : 'Verify' }}</span>
+					@if (!verifyingMfa) {<span class="btn-arrow">&#x2192;</span>}
+				</button>
+				@if (mfaError) {
+					<div class="error">{{ mfaError }}</div>
+				}
+			</form>
+			<button type="button" class="login-back-btn" (click)="backToCredentials()">&#x2190; Back</button>
+		}
+
 		@if (loginStep === 'pick-role') {
 			<h2 class="login-title">Choose your role</h2>
 			<p class="login-role-hint">You have access to multiple roles. Select how you'd like to sign in.</p>

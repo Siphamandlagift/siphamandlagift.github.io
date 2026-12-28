@@ -68,3 +68,9 @@ export function generatePasswordResetToken() {
 export function hashPasswordResetToken(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
+
+// Same sha256-hash-at-rest convention as hashPasswordResetToken above, applied to MFA backup
+// codes — see totp.ts's generateBackupCodes/normalizeBackupCode.
+export function hashBackupCode(normalizedCode: string) {
+  return createHash('sha256').update(normalizedCode).digest('hex');
+}

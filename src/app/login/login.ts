@@ -12,7 +12,7 @@ type LoginRole = 'administrator' | 'training-manager' | 'student';
 
 type LoginDialog = 'forgot-password' | 'contact-admin' | null;
 
-type LoginStep = 'credentials' | 'pick-role';
+type LoginStep = 'credentials' | 'pick-role' | 'mfa';
 
 type SsoLoginPayload = {
   role: LoginRole;
@@ -68,6 +68,14 @@ export class Login implements OnInit {
   showPassword = false;
   readonly shaking = signal(false);
 
+  // The second step of a multi-factor-gated login — see /api/auth/mfa/verify (server.ts).
+  // mfaChallengeToken is the short-lived token resolve-roles issued; it carries which account(s)
+  // already passed the password check, so this step never needs the password again.
+  mfaChallengeToken = '';
+  mfaCode = '';
+  mfaError = '';
+  verifyingMfa = false;
+
   ngOnInit() {
     // Always show the login theme here — the one shared, Super-Admin-managed default, or (when
     // this company has its own login/:companySlug URL) that company's own branding — regardless of
@@ -112,35 +120,79 @@ export class Login implements OnInit {
       }))
       .subscribe({
         next: (response) => {
-          // Everyone lands on their own student workspace by default — administrators and
-          // training managers switch up to their elevated view from there via the profile menu.
-          const studentEntry = response.roles.find((entry) => entry.role === 'student');
-          const landingEntry = studentEntry ?? (response.roles.length === 1 ? response.roles[0] : undefined);
-
-          if (landingEntry) {
-            this.persistAuthenticatedSession(landingEntry);
-            void this.router.navigate([companyScopedRoute(landingEntry.companyUrlSlug, landingEntry.route)]);
-          } else {
-            this.resolvedRoles = response.roles;
-            this.loginStep = 'pick-role';
+          if (response.mfaRequired) {
+            this.mfaChallengeToken = response.challengeToken;
+            this.mfaCode = '';
+            this.mfaError = '';
+            this.loginStep = 'mfa';
             this.cdr.markForCheck();
+            return;
+          }
+
+          this.handleResolvedRoles(response.roles);
+        },
+        error: (error) => this.handleLoginError(error),
+      });
+  }
+
+  submitMfaCode() {
+    if (this.verifyingMfa || !this.mfaCode.trim()) {
+      return;
+    }
+
+    this.mfaError = '';
+    this.verifyingMfa = true;
+    this.backend.verifyMfaCode({ challengeToken: this.mfaChallengeToken, code: this.mfaCode.trim() })
+      .pipe(finalize(() => {
+        this.verifyingMfa = false;
+        this.cdr.markForCheck();
+      }))
+      .subscribe({
+        next: (response) => {
+          // The server never returns mfaRequired: true from this endpoint — a response here is
+          // always either a resolved role set or an HTTP error (handled below).
+          if (!response.mfaRequired) {
+            this.handleResolvedRoles(response.roles);
           }
         },
         error: (error) => {
-          // A subscription-expired rejection carries the server's own specific message (see
-          // /api/auth/resolve-roles in server.ts) — show that directly rather than the generic
-          // fallback below, which would otherwise leave the user thinking something's just
-          // temporarily broken instead of telling them what's actually wrong.
-          this.errorMessage = error?.status === 401
-            ? 'Invalid login. Check your username and password.'
-            : error?.error?.reason === 'subscription-inactive'
-              ? error.error.message
-              : 'Login is unavailable right now. Please try again.';
-          this.shaking.set(true);
+          this.mfaError = error?.error?.message || 'That code is incorrect or has expired.';
           this.cdr.markForCheck();
-          setTimeout(() => this.shaking.set(false), 600);
         },
       });
+  }
+
+  // Everyone lands on their own student workspace by default — administrators and training
+  // managers switch up to their elevated view from there via the profile menu. Shared by onSubmit
+  // (no MFA required) and submitMfaCode (MFA required and just verified) — both end up with the
+  // same resolved role list and need the same landing-page/role-picker decision.
+  private handleResolvedRoles(roles: ResolveRolesEntry[]) {
+    const studentEntry = roles.find((entry) => entry.role === 'student');
+    const landingEntry = studentEntry ?? (roles.length === 1 ? roles[0] : undefined);
+
+    if (landingEntry) {
+      this.persistAuthenticatedSession(landingEntry);
+      void this.router.navigate([companyScopedRoute(landingEntry.companyUrlSlug, landingEntry.route)]);
+    } else {
+      this.resolvedRoles = roles;
+      this.loginStep = 'pick-role';
+      this.cdr.markForCheck();
+    }
+  }
+
+  private handleLoginError(error: { status?: number; error?: { message?: string; reason?: string } }) {
+    // A subscription-expired rejection carries the server's own specific message (see
+    // /api/auth/resolve-roles in server.ts) — show that directly rather than the generic
+    // fallback below, which would otherwise leave the user thinking something's just
+    // temporarily broken instead of telling them what's actually wrong.
+    this.errorMessage = error?.status === 401
+      ? 'Invalid login. Check your username and password.'
+      : error?.error?.reason === 'subscription-inactive'
+        ? (error.error.message ?? 'Login is unavailable right now. Please try again.')
+        : 'Login is unavailable right now. Please try again.';
+    this.shaking.set(true);
+    this.cdr.markForCheck();
+    setTimeout(() => this.shaking.set(false), 600);
   }
 
   selectRole(entry: ResolveRolesEntry) {
@@ -152,6 +204,9 @@ export class Login implements OnInit {
     this.loginStep = 'credentials';
     this.resolvedRoles = [];
     this.errorMessage = '';
+    this.mfaChallengeToken = '';
+    this.mfaCode = '';
+    this.mfaError = '';
   }
 
   startMicrosoftSso() {

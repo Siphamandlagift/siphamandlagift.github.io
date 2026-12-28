@@ -7,18 +7,24 @@ import { createDefaultData, createDefaultStudentTemplate } from './default-data.
 import {
   createPasswordCredentials,
   generatePasswordResetToken,
+  hashBackupCode,
   hashPasswordResetToken,
   isDefaultDemoCredentialLogin,
   isStrongPassword,
   shouldBlockDefaultDemoCredentialLogin,
   verifyPassword,
 } from './auth-utils.js';
+import { decryptSecret, encryptSecret } from './encryption.js';
+import { buildTotpAuthUri, generateBackupCodes, generateTotpSecret, normalizeBackupCode, verifyTotpCode } from './totp.js';
+import QRCode from 'qrcode';
 import {
   AdministratorAccountSummary,
   AdministratorDirectoryEntry,
   ApprovalChainStepRecord,
   ApprovalWorkflowSettingsRecord,
   ApprovalWorkflowSettingsUpdateInput,
+  AuditLogEntry,
+  AuditLogRecordInput,
   AuthAccountRecord,
   AssignmentSubmissionRecord,
   BrandingSettingsUpdateInput,
@@ -49,6 +55,10 @@ import {
   ManagerStatePatch,
   ManagedUserCredentialInput,
   ManagedUserCredentialsUpsertResponse,
+  MfaDisableResult,
+  MfaEnrollmentConfirmResult,
+  MfaEnrollmentStartResponse,
+  MfaStatusResponse,
   PasswordResetTokenStatus,
   QuizSubmissionAnswerRecord,
   QuizSubmissionRecord,
@@ -170,6 +180,7 @@ export const firestoreCollectionNames = [
   'libraryCalendarEvents',
   'libraryHelpTickets',
   'libraryAuthorities',
+  'auditLogs',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -483,7 +494,7 @@ function resolveStudentIdForAccount(data: LmsDataStore, account: Pick<AuthAccoun
   return matches.length === 1 ? matches[0].id : undefined;
 }
 
-type ResolvedRoleEntry = {
+export type ResolvedRoleEntry = {
   role: LoginRole;
   route: string;
   username: string;
@@ -617,6 +628,88 @@ function mergeResolvedRole(results: ResolvedRoleEntry[], candidate: ResolvedRole
   if (!existingHasStudentId && candidateHasStudentId) {
     results[existingIndex] = candidate;
   }
+}
+
+export type ResolveRolesOutcome =
+  | { status: 'ok'; roles: ResolvedRoleEntry[] }
+  // Password verified, but at least one matched account requires a TOTP/backup code — accountIds
+  // is every account that verified its password (not just the MFA-enabled one), so
+  // finalizeMfaLogin can rebuild the same full role set resolveRoles would otherwise have
+  // returned once the code checks out.
+  | { status: 'mfa-required'; accountIds: string[] }
+  | { status: 'mfa-invalid' };
+
+// Shared by resolveRoles (no MFA required) and finalizeMfaLogin (MFA required and just verified)
+// — both need to turn a set of already password-verified accounts into the same resolved role
+// list (base role, dual-access student, isAdmin promotion), so this is factored out rather than
+// duplicated between them.
+function buildResolvedRolesForAccounts(data: LmsDataStore, accounts: AuthAccountRecord[]): ResolvedRoleEntry[] {
+  const results: ResolvedRoleEntry[] = [];
+
+  for (const account of accounts) {
+    const identity = resolveAccountDisplayNameSync(data, account);
+
+    mergeResolvedRole(results, {
+      role: account.role,
+      route: account.route,
+      username: account.username,
+      email: account.email,
+      studentId: resolveStudentIdForAccount(data, account),
+      name: identity?.name,
+      surname: identity?.surname,
+    });
+
+    // Dual-access: a training manager or administrator with a linked student profile can also enter the student workspace.
+    if ((account.role === 'training-manager' || account.role === 'administrator') && account.linkedStudentId) {
+      mergeResolvedRole(results, {
+        role: 'student' as const,
+        route: '/student-profile',
+        username: account.username,
+        email: account.email,
+        studentId: account.linkedStudentId,
+        name: identity?.name,
+        surname: identity?.surname,
+      });
+    }
+
+    // The isAdmin flag on the linked directory record grants full administrator access
+    // independently of the account's base role (student or manager).
+    const linkedStudentForAdmin = resolveLinkedStudentRecord(data, account);
+    if (linkedStudentForAdmin?.isAdmin) {
+      mergeResolvedRole(results, {
+        role: 'administrator' as const,
+        route: '/admin-profile',
+        username: account.username,
+        email: account.email,
+        studentId: resolveStudentIdForAccount(data, account) ?? account.linkedStudentId ?? undefined,
+        name: identity?.name,
+        surname: identity?.surname,
+      });
+    }
+  }
+
+  return results;
+}
+
+// Tries a 6-digit TOTP code first, then falls back to a backup code — used by both the login
+// challenge (finalizeMfaLogin) and self-service disable (disableMfa). Returns which method
+// matched so the caller knows whether to consume a backup code hash.
+function matchMfaCode(account: AuthAccountRecord, code: string): { method: 'totp' } | { method: 'backup'; matchedHash: string } | null {
+  const trimmed = code.trim();
+
+  if (account.mfaSecretEncrypted && /^\d{6}$/.test(trimmed)) {
+    const secret = decryptSecret(account.mfaSecretEncrypted);
+    if (verifyTotpCode(secret, trimmed)) {
+      return { method: 'totp' };
+    }
+  }
+
+  const backupHash = hashBackupCode(normalizeBackupCode(trimmed));
+  if (account.mfaBackupCodeHashes?.includes(backupHash)) {
+    return { method: 'backup', matchedHash: backupHash };
+  }
+
+  return null;
 }
 
 function syncLinkedAuthAccounts(data: LmsDataStore) {
@@ -1501,6 +1594,7 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryCalendarEvents: data.libraryCalendarEvents ?? defaults.libraryCalendarEvents,
     libraryHelpTickets: data.libraryHelpTickets ?? defaults.libraryHelpTickets,
     libraryAuthorities: data.libraryAuthorities ?? defaults.libraryAuthorities,
+    auditLogs: data.auditLogs ?? defaults.auditLogs,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1770,6 +1864,10 @@ export class LmsRepository {
         libraryStockTakes: data.libraryStockTakes,
         libraryStockTakeEntries: data.libraryStockTakeEntries,
         libraryAuthorities: data.libraryAuthorities,
+        // Administrator only — see LmsBootstrapResponse.auditLogs' own comment. A training
+        // manager takes this same privileged branch but never sees another user's security
+        // events.
+        auditLogs: isAdministrator ? data.auditLogs : [],
       };
     }
 
@@ -1854,6 +1952,21 @@ export class LmsRepository {
       // comment), there's nothing sensitive about a student seeing their own borrowing record.
       libraryCheckouts: data.libraryCheckouts.filter((checkout) => checkout.studentId === ownStudentId),
     };
+  }
+
+  // Appends one entry to this company's security audit trail — see AuditLogEntry's own comment
+  // in contracts.ts for the deliberately bounded event list this covers. Called fire-and-forget
+  // from server.ts route handlers (same .catch(() => {}) convention as recordLogin below) so a
+  // logging failure never turns an otherwise-successful action into an error for the caller.
+  async recordAuditLog(entry: AuditLogRecordInput): Promise<void> {
+    const data = await this.read();
+    const record: AuditLogEntry = {
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      ...entry,
+    };
+    data.auditLogs = [record, ...data.auditLogs];
+    await this.write(data);
   }
 
   // Lazily fetches one past (or current) year's KPI table for a single student — used when a
@@ -2456,8 +2569,10 @@ export class LmsRepository {
       authHeaderName: input.authHeaderName.trim() || 'Authorization',
       // A blank/omitted value keeps whatever credential is already stored — same convention as
       // password fields elsewhere in this app, so saving the base URL doesn't force re-entering
-      // the API key every time.
-      authHeaderValue: nextAuthHeaderValue ? nextAuthHeaderValue : data.hrIntegration.authHeaderValue,
+      // the API key every time. A freshly entered value is encrypted at rest (AES-256-GCM, see
+      // encryption.ts); an already-stored value is left exactly as it was, whether that's an
+      // encrypted value from a previous save or a legacy plaintext one from before this shipped.
+      authHeaderValue: nextAuthHeaderValue ? encryptSecret(nextAuthHeaderValue) : data.hrIntegration.authHeaderValue,
     };
 
     const next = await this.write(data);
@@ -2526,7 +2641,7 @@ export class LmsRepository {
     let response: Response;
     try {
       response = await fetch(config.baseUrl, {
-        headers: { [config.authHeaderName || 'Authorization']: config.authHeaderValue },
+        headers: { [config.authHeaderName || 'Authorization']: decryptSecret(config.authHeaderValue) },
       });
     } catch {
       return { error: 'request-failed', message: 'Could not reach the configured HR endpoint.' };
@@ -3401,17 +3516,20 @@ export class LmsRepository {
     };
   }
 
-  async resolveRoles(input: { username: string; password: string }): Promise<ResolvedRoleEntry[]> {
+  async resolveRoles(input: { username: string; password: string }): Promise<ResolveRolesOutcome> {
     const data = await this.read();
     const username = input.username.trim();
     const normalizedUsername = username.toLowerCase();
     const password = input.password;
 
     if (!username || !password) {
-      return [];
+      return { status: 'ok', roles: [] };
     }
 
-    const results: ResolvedRoleEntry[] = [];
+    const matchingAccounts = data.authAccounts.filter(
+      (a) => a.username.toLowerCase() === normalizedUsername || a.email.toLowerCase() === normalizedUsername,
+    );
+
     // /api/auth/resolve-roles (server.ts) is the ONLY login path the actual client UI ever calls
     // (login.ts always calls resolveRoles, never the plain authenticate()-backed /api/auth/login
     // route) — but recordLogin, which feeds the Super Admin Reporting tab's "number of logins"
@@ -3420,12 +3538,7 @@ export class LmsRepository {
     // forever. Collected here (not written per-account inside the loop, since in practice there's
     // almost always exactly one) and persisted in one write once every candidate account below
     // has actually verified its password — never for one that didn't.
-    const verifiedAccountIds = new Set<string>();
-
-    const matchingAccounts = data.authAccounts.filter(
-      (a) => a.username.toLowerCase() === normalizedUsername || a.email.toLowerCase() === normalizedUsername,
-    );
-
+    const verifiedAccounts: AuthAccountRecord[] = [];
     for (const account of matchingAccounts) {
       if (shouldBlockDefaultDemoCredentialLogin() && isDefaultDemoCredentialLogin(account.role, username, password)) {
         continue;
@@ -3435,59 +3548,131 @@ export class LmsRepository {
         continue;
       }
 
-      verifiedAccountIds.add(account.id);
-
-      const identity = resolveAccountDisplayNameSync(data, account);
-
-      mergeResolvedRole(results, {
-        role: account.role,
-        route: account.route,
-        username: account.username,
-        email: account.email,
-        studentId: resolveStudentIdForAccount(data, account),
-        name: identity?.name,
-        surname: identity?.surname,
-      });
-
-      // Dual-access: a training manager or administrator with a linked student profile can also enter the student workspace.
-      if ((account.role === 'training-manager' || account.role === 'administrator') && account.linkedStudentId) {
-        mergeResolvedRole(results, {
-          role: 'student' as const,
-          route: '/student-profile',
-          username: account.username,
-          email: account.email,
-          studentId: account.linkedStudentId,
-          name: identity?.name,
-          surname: identity?.surname,
-        });
-      }
-
-      // The isAdmin flag on the linked directory record grants full administrator access
-      // independently of the account's base role (student or manager).
-      const linkedStudentForAdmin = resolveLinkedStudentRecord(data, account);
-      if (linkedStudentForAdmin?.isAdmin) {
-        mergeResolvedRole(results, {
-          role: 'administrator' as const,
-          route: '/admin-profile',
-          username: account.username,
-          email: account.email,
-          studentId: resolveStudentIdForAccount(data, account) ?? account.linkedStudentId ?? undefined,
-          name: identity?.name,
-          surname: identity?.surname,
-        });
-      }
+      verifiedAccounts.push(account);
     }
 
-    if (verifiedAccountIds.size > 0) {
-      data.authAccounts = data.authAccounts.map((account) =>
-        verifiedAccountIds.has(account.id)
-          ? { ...account, loginCount: (account.loginCount ?? 0) + 1 }
-          : account,
-      );
-      await this.write(data);
+    if (verifiedAccounts.length === 0) {
+      return { status: 'ok', roles: [] };
     }
 
-    return results;
+    // Password verified — but at least one matched account has MFA enabled, so no token is
+    // minted yet. The caller (server.ts) signs a short-lived challenge carrying every verified
+    // account id and the real role-building + loginCount write below only happens once
+    // finalizeMfaLogin confirms the code.
+    if (verifiedAccounts.some((account) => account.mfaEnabled)) {
+      return { status: 'mfa-required', accountIds: verifiedAccounts.map((account) => account.id) };
+    }
+
+    const verifiedAccountIds = new Set(verifiedAccounts.map((account) => account.id));
+    data.authAccounts = data.authAccounts.map((account) =>
+      verifiedAccountIds.has(account.id)
+        ? { ...account, loginCount: (account.loginCount ?? 0) + 1 }
+        : account,
+    );
+    await this.write(data);
+
+    return { status: 'ok', roles: buildResolvedRolesForAccounts(data, verifiedAccounts) };
+  }
+
+  // The second step of an MFA-gated login (see resolveRoles above) — accountIds comes straight
+  // from the challenge token server.ts issued, not from re-verifying the password, since that
+  // already happened in the resolveRoles call that produced this challenge.
+  async finalizeMfaLogin(accountIds: string[], code: string): Promise<ResolveRolesOutcome> {
+    const data = await this.read();
+    const accounts = data.authAccounts.filter((account) => accountIds.includes(account.id));
+
+    const mfaAccount = accounts.find((account) => account.mfaEnabled);
+    if (!mfaAccount) {
+      // Nothing to verify a code against — refuse rather than silently granting access.
+      return { status: 'mfa-invalid' };
+    }
+
+    const match = matchMfaCode(mfaAccount, code);
+    if (!match) {
+      return { status: 'mfa-invalid' };
+    }
+
+    data.authAccounts = data.authAccounts.map((account) => {
+      if (account.id === mfaAccount.id && match.method === 'backup') {
+        return {
+          ...account,
+          loginCount: (account.loginCount ?? 0) + 1,
+          mfaBackupCodeHashes: (account.mfaBackupCodeHashes ?? []).filter((hash) => hash !== match.matchedHash),
+        };
+      }
+      return accountIds.includes(account.id) ? { ...account, loginCount: (account.loginCount ?? 0) + 1 } : account;
+    });
+    await this.write(data);
+
+    return { status: 'ok', roles: buildResolvedRolesForAccounts(data, accounts) };
+  }
+
+  async getMfaStatus(email: string): Promise<MfaStatusResponse> {
+    const data = await this.read();
+    const account = data.authAccounts.find((entry) => entry.email.toLowerCase() === email.trim().toLowerCase());
+    return { enabled: account?.mfaEnabled === true };
+  }
+
+  // Generates a fresh TOTP secret and stores it (encrypted) right away, but leaves mfaEnabled
+  // false until confirmMfaEnrollment verifies the first code — an enrollment the user never
+  // finishes (closed tab, gave up) is harmless: login never checks mfaSecretEncrypted, only
+  // mfaEnabled.
+  async startMfaEnrollment(email: string): Promise<MfaEnrollmentStartResponse | null> {
+    const data = await this.read();
+    const account = data.authAccounts.find((entry) => entry.email.toLowerCase() === email.trim().toLowerCase());
+    if (!account) {
+      return null;
+    }
+
+    const secretBase32 = generateTotpSecret();
+    data.authAccounts = data.authAccounts.map((entry) =>
+      entry.id === account.id ? { ...entry, mfaSecretEncrypted: encryptSecret(secretBase32) } : entry,
+    );
+    await this.write(data);
+
+    const issuer = 'SkillsConnect';
+    const qrCodeDataUrl = await QRCode.toDataURL(buildTotpAuthUri({ secretBase32, accountLabel: account.email, issuer }));
+    return { secretBase32, qrCodeDataUrl, issuer, accountLabel: account.email };
+  }
+
+  async confirmMfaEnrollment(email: string, code: string): Promise<MfaEnrollmentConfirmResult> {
+    const data = await this.read();
+    const account = data.authAccounts.find((entry) => entry.email.toLowerCase() === email.trim().toLowerCase());
+    if (!account?.mfaSecretEncrypted || !verifyTotpCode(decryptSecret(account.mfaSecretEncrypted), code)) {
+      return { status: 'invalid-code' };
+    }
+
+    const backupCodes = generateBackupCodes();
+    const backupCodeHashes = backupCodes.map((backupCode) => hashBackupCode(normalizeBackupCode(backupCode)));
+    data.authAccounts = data.authAccounts.map((entry) =>
+      entry.id === account.id
+        ? { ...entry, mfaEnabled: true, mfaEnabledAt: new Date().toISOString(), mfaBackupCodeHashes: backupCodeHashes }
+        : entry,
+    );
+    await this.write(data);
+
+    return { status: 'confirmed', backupCodes };
+  }
+
+  async disableMfa(email: string, code: string): Promise<MfaDisableResult> {
+    const data = await this.read();
+    const account = data.authAccounts.find((entry) => entry.email.toLowerCase() === email.trim().toLowerCase());
+    if (!account?.mfaEnabled) {
+      return 'disabled';
+    }
+
+    if (!matchMfaCode(account, code)) {
+      return 'invalid-code';
+    }
+
+    data.authAccounts = data.authAccounts.map((entry) =>
+      entry.id === account.id
+        ? { ...entry, mfaEnabled: false, mfaSecretEncrypted: null, mfaBackupCodeHashes: [], mfaEnabledAt: null }
+        : entry,
+    );
+    await this.write(data);
+
+    return 'disabled';
   }
 
   async resolveRolesByEmail(email: string): Promise<ResolvedRoleEntry[]> {
@@ -6147,6 +6332,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryCalendarEvents,
       libraryHelpTickets,
       libraryAuthorities,
+      auditLogs,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -6183,6 +6369,7 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryCalendarEvents'),
       this.readCollection('libraryHelpTickets'),
       this.readCollection('libraryAuthorities'),
+      this.readCollection('auditLogs'),
     ]);
 
     const hasStoredCollections = [
@@ -6269,6 +6456,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryCalendarEvents,
       libraryHelpTickets,
       libraryAuthorities,
+      auditLogs,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,

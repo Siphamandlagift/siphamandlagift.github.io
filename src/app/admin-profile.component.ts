@@ -82,6 +82,7 @@ import {
   TrainingQuestionType,
   VideoCheckpoint,
   VideoCheckpointChoice,
+  MfaEnrollmentStartResponse,
 } from './training-manager-data.service';
 import { LmsBackendService, type HrIntegrationConfig, type HrIntegrationConfigUpdate, type HrIntegrationSyncSummary, type LoginRole, type ManagedUserCredentialInput, type ManagedUserCredentialsUpsertResponse, type ResolveRolesEntry } from './lms-backend.service';
 import { LmsBrandThemeId, LmsBrandingService } from './lms-branding.service';
@@ -229,7 +230,7 @@ type QuizQuestionImportRow = {
   forceFalseCorrect: boolean;
 };
 
-type AdminSettingsSection = 'profile-picture' | 'theme' | 'hr-integration' | 'approval-settings';
+type AdminSettingsSection = 'profile-picture' | 'theme' | 'hr-integration' | 'approval-settings' | 'mfa' | 'audit-trail';
 type ReportDownloadFormat = 'CSV' | 'XLSX';
 type AdminReportView = 'annual-training' | 'idp-report' | 'performance-report' | 'certificate-licence-report' | 'assignments-report' | 'seta-report';
 type TrainingReportSource = 'All' | 'LMS' | 'External';
@@ -9473,6 +9474,16 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                         <span class="admin-settings-menu-item-status">{{ managerData.explicitTrainingManagers().length }} approving {{ managerData.explicitTrainingManagers().length === 1 ? 'manager' : 'managers' }}</span>
                       </button>
                     }
+                    <button type="button" class="admin-settings-menu-item" role="listitem" (click)="selectSettingsSection('mfa')">
+                      <span class="admin-settings-menu-item-title">Two-factor authentication</span>
+                      <span class="admin-settings-menu-item-copy">Require a verification code from an authenticator app when you sign in to your own account.</span>
+                      <span class="admin-settings-menu-item-status">{{ mfaLoading() ? 'Loading…' : (mfaStatus()?.enabled ? 'Enabled' : 'Not enabled') }}</span>
+                    </button>
+                    <button type="button" class="admin-settings-menu-item" role="listitem" (click)="selectSettingsSection('audit-trail')">
+                      <span class="admin-settings-menu-item-title">Audit trail</span>
+                      <span class="admin-settings-menu-item-copy">A read-only log of sign-ins, multi-factor changes, credential resets and other security-relevant activity.</span>
+                      <span class="admin-settings-menu-item-status">{{ managerData.auditLogs().length }} {{ managerData.auditLogs().length === 1 ? 'entry' : 'entries' }}</span>
+                    </button>
                   </div>
                 }
 
@@ -9781,6 +9792,119 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                         @if (editingApprovingManagerId() !== 'new') {
                           <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteApprovingManagerFromForm()">Remove</button>
                         }
+                      </div>
+                    }
+                  </div>
+                }
+
+                @if (selectedSettingsSection() === 'mfa') {
+                  <div class="admin-settings-section-detail">
+                    <div class="admin-section-card-header">
+                      <h2>Two-factor authentication</h2>
+                      <span>{{ mfaLoading() ? 'Loading…' : (mfaStatus()?.enabled ? 'Enabled' : 'Not enabled') }}</span>
+                    </div>
+
+                    <p class="admin-settings-hint">
+                      When enabled, signing in to your own account needs a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, Authy, or similar) in addition to your password.
+                    </p>
+
+                    @if (mfaLoading()) {
+                      <div class="admin-upload-feedback" aria-live="polite"><loading-spinner label="Loading…" /></div>
+                    }
+
+                    @if (mfaBackupCodes(); as backupCodes) {
+                      <div class="admin-settings-item-controls admin-settings-item-controls-stack">
+                        <div class="admin-upload-feedback" role="status" aria-live="polite">
+                          Two-factor authentication is now enabled. Save these backup codes somewhere safe — each one can be used once if you ever lose access to your authenticator app, and they will not be shown again.
+                        </div>
+                        <ul class="admin-mfa-backup-codes">
+                          @for (backupCode of backupCodes; track backupCode) {
+                            <li><code>{{ backupCode }}</code></li>
+                          }
+                        </ul>
+                        <button type="button" class="admin-primary-btn" (click)="acknowledgeMfaBackupCodes()">I've saved these codes</button>
+                      </div>
+                    } @else if (mfaEnrollment(); as enrollment) {
+                      <div class="admin-settings-item-controls admin-settings-item-controls-stack">
+                        <p class="admin-settings-hint">Scan this QR code with your authenticator app, or enter the key manually, then enter the 6-digit code it shows below to confirm.</p>
+                        <img [src]="enrollment.qrCodeDataUrl" alt="Two-factor authentication QR code" class="admin-mfa-qr" />
+                        <p class="admin-settings-hint">Manual entry key: <code>{{ enrollment.secretBase32 }}</code></p>
+
+                        @if (mfaEnrollError()) {
+                          <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ mfaEnrollError() }}</div>
+                        }
+
+                        <label class="admin-settings-field">
+                          <span>Verification code</span>
+                          <input type="text" inputmode="numeric" [value]="mfaEnrollConfirmCode()" (input)="updateMfaEnrollConfirmCode($event)" placeholder="123456" />
+                        </label>
+
+                        <div class="admin-settings-item-controls">
+                          <button type="button" class="admin-primary-btn" [disabled]="mfaConfirming()" (click)="confirmMfaEnrollment()">{{ mfaConfirming() ? 'Confirming…' : 'Confirm & enable' }}</button>
+                          <button type="button" class="admin-inline-btn" (click)="cancelMfaEnrollment()">Cancel</button>
+                        </div>
+                      </div>
+                    } @else if (mfaStatus()?.enabled) {
+                      <div class="admin-settings-item-controls admin-settings-item-controls-stack">
+                        <p class="admin-settings-hint">Enter a current code from your authenticator app (or an unused backup code) to turn this off.</p>
+
+                        @if (mfaDisableError()) {
+                          <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ mfaDisableError() }}</div>
+                        }
+
+                        <label class="admin-settings-field">
+                          <span>Verification code</span>
+                          <input type="text" inputmode="numeric" [value]="mfaDisableCode()" (input)="updateMfaDisableCode($event)" placeholder="123456" />
+                        </label>
+
+                        <button type="button" class="admin-secondary-btn" [disabled]="mfaDisabling()" (click)="disableMfa()">{{ mfaDisabling() ? 'Disabling…' : 'Disable two-factor authentication' }}</button>
+                      </div>
+                    } @else if (!mfaLoading()) {
+                      <button type="button" class="admin-primary-btn" [disabled]="mfaStarting()" (click)="startMfaEnrollment()">{{ mfaStarting() ? 'Starting…' : 'Set up two-factor authentication' }}</button>
+                    }
+                  </div>
+                }
+
+                @if (selectedSettingsSection() === 'audit-trail') {
+                  <div class="admin-settings-section-detail">
+                    <div class="admin-section-card-header">
+                      <h2>Audit trail</h2>
+                      <span>{{ managerData.auditLogs().length }} {{ managerData.auditLogs().length === 1 ? 'entry' : 'entries' }}</span>
+                    </div>
+
+                    <p class="admin-settings-hint">
+                      A read-only record of security-relevant activity: sign-ins, multi-factor changes, password resets, credential updates, and catalog/authority-record deletions. This is not a complete log of every action in the system.
+                    </p>
+
+                    <label class="admin-settings-field">
+                      <span>Search</span>
+                      <input type="text" [value]="auditLogSearchTerm()" (input)="updateAuditLogSearch($event)" placeholder="Filter by email, action or summary" />
+                    </label>
+
+                    @if (filteredAuditLogs().length === 0) {
+                      <p class="admin-settings-hint">No matching audit trail entries.</p>
+                    } @else {
+                      <div class="admin-report-table-wrap">
+                        <table class="admin-report-table">
+                          <thead>
+                            <tr>
+                              <th>When</th>
+                              <th>Actor</th>
+                              <th>Action</th>
+                              <th>Summary</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @for (entry of filteredAuditLogs(); track entry.id) {
+                              <tr>
+                                <td>{{ entry.createdAt | date: 'medium' }}</td>
+                                <td>{{ entry.actorEmail || '—' }}</td>
+                                <td>{{ entry.action }}</td>
+                                <td>{{ entry.summary }}</td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
                       </div>
                     }
                   </div>
@@ -13374,6 +13498,32 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
       align-items: stretch;
       justify-content: flex-start;
       flex-wrap: wrap;
+    }
+
+    .admin-mfa-qr {
+      width: 180px;
+      height: 180px;
+      padding: 0.5rem;
+      background: #fff;
+      border: 1px solid #d7dee6;
+      border-radius: 0.75rem;
+    }
+
+    .admin-mfa-backup-codes {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+      gap: 0.5rem;
+      margin: 0;
+      padding: 0.75rem;
+      list-style: none;
+      background: #f6f8fb;
+      border: 1px solid #d7dee6;
+      border-radius: 0.75rem;
+    }
+
+    .admin-mfa-backup-codes li {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      text-align: center;
     }
 
     .admin-settings-field {
@@ -20935,6 +21085,33 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     // whatever credential is already stored, see updateHrIntegrationConfig in repository.ts.
     authHeaderValue: new FormControl('', { nonNullable: true }),
   });
+  // ── Two-factor authentication (self-service, own account only) ──────────
+  readonly mfaStatus = signal<{ enabled: boolean } | null>(null);
+  readonly mfaLoading = signal(false);
+  readonly mfaStarting = signal(false);
+  readonly mfaConfirming = signal(false);
+  readonly mfaDisabling = signal(false);
+  readonly mfaEnrollment = signal<MfaEnrollmentStartResponse | null>(null);
+  readonly mfaEnrollConfirmCode = signal('');
+  readonly mfaEnrollError = signal<string | null>(null);
+  // Shown exactly once, right after enrollment is confirmed — the server never returns these
+  // again (see MfaEnrollmentConfirmResult's own comment server-side).
+  readonly mfaBackupCodes = signal<string[] | null>(null);
+  readonly mfaDisableCode = signal('');
+  readonly mfaDisableError = signal<string | null>(null);
+  // ── Audit trail (read-only) ───────────────────────────────────────────────
+  readonly auditLogSearchTerm = signal('');
+  readonly filteredAuditLogs = computed(() => {
+    const term = this.auditLogSearchTerm().trim().toLowerCase();
+    const logs = this.managerData.auditLogs();
+    if (!term) {
+      return logs;
+    }
+    return logs.filter((entry) =>
+      (entry.actorEmail ?? '').toLowerCase().includes(term)
+      || entry.action.toLowerCase().includes(term)
+      || entry.summary.toLowerCase().includes(term));
+  });
   readonly annualReportSearchTerm = signal('');
   readonly selectedAnnualReportDepartment = signal('');
   readonly selectedAnnualReportSource = signal<TrainingReportSource>('All');
@@ -22761,6 +22938,14 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       this.approvalWorkflowTrainingApproversRequired.set(settings.trainingApproversRequired);
       this.approvalWorkflowSettingsMessage.set('');
     }
+    if (section === 'mfa') {
+      this.mfaEnrollment.set(null);
+      this.mfaBackupCodes.set(null);
+      this.mfaEnrollError.set(null);
+      this.mfaDisableError.set(null);
+      this.mfaDisableCode.set('');
+      this.loadMfaStatus();
+    }
   }
 
   clearSettingsSection() {
@@ -23200,6 +23385,101 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     } finally {
       this.hrIntegrationSyncing.set(false);
     }
+  }
+
+  private extractErrorMessage(error: unknown, fallback: string): string {
+    return error instanceof Object && 'error' in error && (error as { error?: { message?: string } }).error?.message
+      ? (error as { error: { message: string } }).error.message
+      : fallback;
+  }
+
+  private async loadMfaStatus() {
+    this.mfaLoading.set(true);
+    try {
+      this.mfaStatus.set(await firstValueFrom(this.backend.getMfaStatus()));
+    } catch {
+      this.mfaStatus.set(null);
+    } finally {
+      this.mfaLoading.set(false);
+    }
+  }
+
+  async startMfaEnrollment() {
+    if (this.mfaStarting()) {
+      return;
+    }
+
+    this.mfaStarting.set(true);
+    this.mfaEnrollError.set(null);
+    try {
+      this.mfaEnrollment.set(await firstValueFrom(this.backend.startMfaEnrollment()));
+      this.mfaEnrollConfirmCode.set('');
+    } catch {
+      this.mfaEnrollError.set('Could not start enrollment. Please try again.');
+    } finally {
+      this.mfaStarting.set(false);
+    }
+  }
+
+  cancelMfaEnrollment() {
+    this.mfaEnrollment.set(null);
+    this.mfaEnrollConfirmCode.set('');
+    this.mfaEnrollError.set(null);
+  }
+
+  async confirmMfaEnrollment() {
+    if (this.mfaConfirming() || !this.mfaEnrollConfirmCode().trim()) {
+      return;
+    }
+
+    this.mfaConfirming.set(true);
+    this.mfaEnrollError.set(null);
+    try {
+      const result = await firstValueFrom(this.backend.confirmMfaEnrollment(this.mfaEnrollConfirmCode().trim()));
+      this.mfaEnrollment.set(null);
+      this.mfaBackupCodes.set(result.backupCodes);
+      this.mfaStatus.set({ enabled: true });
+    } catch (error) {
+      this.mfaEnrollError.set(this.extractErrorMessage(error, 'That code is incorrect. Please try again.'));
+    } finally {
+      this.mfaConfirming.set(false);
+    }
+  }
+
+  // The backup codes are only ever shown once (in-memory, in mfaBackupCodes) — dismissing this
+  // just clears that local state, there's nothing server-side to call.
+  acknowledgeMfaBackupCodes() {
+    this.mfaBackupCodes.set(null);
+  }
+
+  async disableMfa() {
+    if (this.mfaDisabling() || !this.mfaDisableCode().trim()) {
+      return;
+    }
+
+    this.mfaDisabling.set(true);
+    this.mfaDisableError.set(null);
+    try {
+      await firstValueFrom(this.backend.disableMfa(this.mfaDisableCode().trim()));
+      this.mfaStatus.set({ enabled: false });
+      this.mfaDisableCode.set('');
+    } catch (error) {
+      this.mfaDisableError.set(this.extractErrorMessage(error, 'That code is incorrect.'));
+    } finally {
+      this.mfaDisabling.set(false);
+    }
+  }
+
+  updateMfaEnrollConfirmCode(event: Event) {
+    this.mfaEnrollConfirmCode.set((event.target as HTMLInputElement | null)?.value ?? '');
+  }
+
+  updateMfaDisableCode(event: Event) {
+    this.mfaDisableCode.set((event.target as HTMLInputElement | null)?.value ?? '');
+  }
+
+  updateAuditLogSearch(event: Event) {
+    this.auditLogSearchTerm.set((event.target as HTMLInputElement | null)?.value ?? '');
   }
 
   private normalizeReportDateValue(dateValue: string | null | undefined) {
