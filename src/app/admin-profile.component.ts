@@ -659,6 +659,7 @@ type LibraryOrderFormControls = {
   title: FormControl<string>;
   supplierId: FormControl<string>;
   budgetId: FormControl<string>;
+  resourceId: FormControl<string>;
   quantity: FormControl<number>;
   unitCost: FormControl<number>;
   status: FormControl<LibraryOrderStatus>;
@@ -7269,13 +7270,22 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     Due Date
                     <input type="date" [formControl]="checkoutDueDateControl" />
                   </label>
+                  <label>
+                    Branch
+                    <select [formControl]="checkoutBranchIdControl">
+                      <option value="" disabled>Select a branch…</option>
+                      @for (branch of managerData.libraryBranches(); track branch.id) {
+                        <option [value]="branch.id">{{ branch.name }}</option>
+                      }
+                    </select>
+                  </label>
 
                   @if (checkoutError()) {
                     <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ checkoutError() }}</div>
                   }
 
                   <div class="admin-form-actions">
-                    <button type="button" class="admin-primary-btn" [disabled]="checkingOutBook() || checkoutBookIdControl.invalid || checkoutStudentIdControl.invalid || checkoutDueDateControl.invalid" (click)="submitLibraryCheckout()">
+                    <button type="button" class="admin-primary-btn" [disabled]="checkingOutBook() || checkoutBookIdControl.invalid || checkoutStudentIdControl.invalid || checkoutDueDateControl.invalid || checkoutBranchIdControl.invalid" (click)="submitLibraryCheckout()">
                       {{ checkingOutBook() ? 'Checking out…' : 'Check out' }}
                     </button>
                   </div>
@@ -7297,6 +7307,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   <div class="training-provider-row library-checkout-active-row training-provider-table-head">
                     <span>Book</span>
                     <span>Learner</span>
+                    <span>Branch</span>
                     <span>Due Date</span>
                     <span>Fine</span>
                     <span>Actions</span>
@@ -7314,6 +7325,10 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                         <span>{{ libraryStudentName(checkout.studentId) }}</span>
                       </div>
                       <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Branch</div>
+                        <span>{{ libraryBranchLabel(checkout.branchId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
                         <div class="admin-user-field-label">Due Date</div>
                         <span class="provider-status-pill" [class.provider-status-pill-expired]="isLibraryCheckoutOverdue(checkout)" [class.provider-status-pill-active]="!isLibraryCheckoutOverdue(checkout)">
                           {{ checkout.dueDate }}{{ isLibraryCheckoutOverdue(checkout) ? ' (overdue)' : '' }}
@@ -7326,7 +7341,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       <div class="training-provider-cell training-provider-actions-cell">
                         <div class="admin-user-field-label">Actions</div>
                         <div class="admin-user-actions">
-                          <button type="button" class="admin-inline-btn" (click)="markLibraryCheckoutReturned(checkout)">Mark Returned</button>
+                          <button type="button" class="admin-inline-btn" (click)="openReturnLibraryCheckoutForm(checkout)">Mark Returned</button>
                           <button type="button" class="admin-inline-btn" (click)="openLibraryFineEditor(checkout)">Record Fine</button>
                           @if (isLibraryCheckoutOverdue(checkout)) {
                             <button type="button" class="admin-inline-btn" (click)="sendLibraryOverdueNotice(checkout)">Send Notice</button>
@@ -7445,7 +7460,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       <div class="training-provider-cell training-provider-actions-cell">
                         <div class="admin-user-field-label">Actions</div>
                         <div class="admin-user-actions">
-                          <button type="button" class="admin-inline-btn" [disabled]="libraryAvailableCopiesById(hold.bookId) <= 0" (click)="submitFulfillLibraryHold(hold)">Fulfill</button>
+                          <button type="button" class="admin-inline-btn" [disabled]="libraryAvailableCopiesById(hold.bookId) <= 0" (click)="openFulfillLibraryHoldForm(hold)">Fulfill</button>
                           <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="submitCancelLibraryHold(hold)">Cancel</button>
                         </div>
                       </div>
@@ -7497,6 +7512,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     <div class="training-provider-table-wrap">
                       <div class="training-provider-row library-borrower-checkout-row training-provider-table-head">
                         <span>Book</span>
+                        <span>Branch</span>
                         <span>Due Date</span>
                         <span>Fine</span>
                         <span>Actions</span>
@@ -7508,6 +7524,10 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                           <div class="training-provider-cell">
                             <div class="admin-user-field-label">Book</div>
                             <span>{{ libraryBookTitle(checkout.bookId) }}</span>
+                          </div>
+                          <div class="training-provider-cell">
+                            <div class="admin-user-field-label">Branch</div>
+                            <span>{{ libraryBranchLabel(checkout.branchId) }}</span>
                           </div>
                           <div class="training-provider-cell">
                             <div class="admin-user-field-label">Due Date</div>
@@ -7522,7 +7542,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                           <div class="training-provider-cell training-provider-actions-cell">
                             <div class="admin-user-field-label">Actions</div>
                             <div class="admin-user-actions">
-                              <button type="button" class="admin-inline-btn" (click)="markLibraryCheckoutReturned(checkout)">Mark Returned</button>
+                              <button type="button" class="admin-inline-btn" (click)="openReturnLibraryCheckoutForm(checkout)">Mark Returned</button>
                               <button type="button" class="admin-inline-btn" (click)="openLibraryFineEditor(checkout)">Record Fine</button>
                               @if (isLibraryCheckoutOverdue(checkout)) {
                                 <button type="button" class="admin-inline-btn" (click)="sendLibraryOverdueNotice(checkout)">Send Notice</button>
@@ -7560,7 +7580,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                           <div class="training-provider-cell training-provider-actions-cell">
                             <div class="admin-user-field-label">Actions</div>
                             <div class="admin-user-actions">
-                              <button type="button" class="admin-inline-btn" [disabled]="libraryAvailableCopiesById(hold.bookId) <= 0" (click)="submitFulfillLibraryHold(hold)">Fulfill</button>
+                              <button type="button" class="admin-inline-btn" [disabled]="libraryAvailableCopiesById(hold.bookId) <= 0" (click)="openFulfillLibraryHoldForm(hold)">Fulfill</button>
                               <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="submitCancelLibraryHold(hold)">Cancel</button>
                             </div>
                           </div>
@@ -7934,6 +7954,9 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       <div class="training-provider-cell training-provider-actions-cell">
                         <div class="admin-user-field-label">Actions</div>
                         <div class="admin-user-actions">
+                          @if (order.status === 'ordered') {
+                            <button type="button" class="admin-inline-btn" (click)="openReceiveLibraryOrderForm(order)">Mark Received</button>
+                          }
                           <button type="button" class="admin-inline-btn" (click)="openLibraryOrderEditor(order)">Edit</button>
                           <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryOrder(order)">Delete</button>
                         </div>
@@ -8509,6 +8532,106 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
               (closed)="closeBarcodeScanner()">
             </library-barcode-scanner>
 
+            @if (returningLibraryCheckout(); as returningCheckout) {
+              <div class="admin-modal-backdrop" (click)="closeReturnLibraryCheckoutForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-return-library-checkout-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-return-library-checkout-title">Return {{ libraryBookTitle(returningCheckout.bookId) }}</h2>
+                  </div>
+                  <p class="section-copy">Checked out from {{ libraryBranchLabel(returningCheckout.branchId) }}.</p>
+
+                  @if (returnLibraryCheckoutError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+
+                  <div class="admin-edit-form">
+                    <label>
+                      Returned to branch
+                      <select [formControl]="returnLibraryCheckoutBranchIdControl">
+                        <option value="" disabled>Select a branch…</option>
+                        @for (branch of managerData.libraryBranches(); track branch.id) {
+                          <option [value]="branch.id">{{ branch.name }}</option>
+                        }
+                      </select>
+                    </label>
+                    <div class="admin-form-actions admin-edit-form-span-2">
+                      <button type="button" class="admin-primary-btn" [disabled]="returnLibraryCheckoutBranchIdControl.invalid" (click)="confirmLibraryCheckoutReturn()">Mark Returned</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeReturnLibraryCheckoutForm()">Cancel</button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            }
+
+            @if (receivingLibraryOrder(); as receivingOrder) {
+              <div class="admin-modal-backdrop" (click)="closeReceiveLibraryOrderForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-receive-library-order-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-receive-library-order-title">Mark Received — {{ receivingOrder.title }}</h2>
+                  </div>
+
+                  @if (receiveLibraryOrderError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+
+                  @if (receivingOrder.resourceId) {
+                    <p class="section-copy">Adds {{ receivingOrder.quantity }} {{ receivingOrder.quantity === 1 ? 'copy' : 'copies' }} to this title's stock at the branch you choose.</p>
+                    <div class="admin-edit-form">
+                      <label>
+                        Branch
+                        <select [formControl]="receiveLibraryOrderBranchIdControl">
+                          <option value="" disabled>Select a branch…</option>
+                          @for (branch of managerData.libraryBranches(); track branch.id) {
+                            <option [value]="branch.id">{{ branch.name }}</option>
+                          }
+                        </select>
+                      </label>
+                      <div class="admin-form-actions admin-edit-form-span-2">
+                        <button type="button" class="admin-primary-btn" [disabled]="receiveLibraryOrderBranchIdControl.invalid" (click)="confirmReceiveLibraryOrder()">Mark Received</button>
+                        <button type="button" class="admin-secondary-btn" (click)="closeReceiveLibraryOrderForm()">Cancel</button>
+                      </div>
+                    </div>
+                  } @else {
+                    <p class="section-copy">This order isn't linked to a catalog resource, so no stock will be added — this just marks it received.</p>
+                    <div class="admin-form-actions">
+                      <button type="button" class="admin-primary-btn" (click)="confirmReceiveLibraryOrder()">Mark Received</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeReceiveLibraryOrderForm()">Cancel</button>
+                    </div>
+                  }
+                </section>
+              </div>
+            }
+
+            @if (fulfillingLibraryHold(); as fulfillingHold) {
+              <div class="admin-modal-backdrop" (click)="closeFulfillLibraryHoldForm()">
+                <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-fulfill-library-hold-title" (click)="$event.stopPropagation()">
+                  <div class="admin-section-card-header">
+                    <h2 id="admin-fulfill-library-hold-title">Fulfil Hold — {{ libraryBookTitle(fulfillingHold.bookId) }}</h2>
+                  </div>
+
+                  @if (fulfillLibraryHoldError(); as message) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                  }
+
+                  <div class="admin-edit-form">
+                    <label>
+                      Branch
+                      <select [formControl]="fulfillLibraryHoldBranchIdControl">
+                        <option value="" disabled>Select a branch…</option>
+                        @for (branch of managerData.libraryBranches(); track branch.id) {
+                          <option [value]="branch.id">{{ branch.name }}</option>
+                        }
+                      </select>
+                    </label>
+                    <div class="admin-form-actions admin-edit-form-span-2">
+                      <button type="button" class="admin-primary-btn" [disabled]="fulfillLibraryHoldBranchIdControl.invalid" (click)="confirmFulfillLibraryHold()">Fulfil</button>
+                      <button type="button" class="admin-secondary-btn" (click)="closeFulfillLibraryHoldForm()">Cancel</button>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            }
+
             @if (editingFineCheckoutId()) {
               <div class="admin-modal-backdrop" (click)="cancelLibraryFineEdit()">
                 <section class="admin-modal" role="dialog" aria-modal="true" aria-labelledby="admin-edit-library-fine-title" (click)="$event.stopPropagation()">
@@ -8725,6 +8848,18 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                 </select>
               </label>
               <label>
+                Linked catalog resource
+                <select [formControl]="form.controls.resourceId">
+                  <option value="">-- Not catalogued yet --</option>
+                  @for (resource of managerData.libraryResources(); track resource.id) {
+                    @if (resource.type === 'book') {
+                      <option [value]="resource.id">{{ resource.title }}</option>
+                    }
+                  }
+                </select>
+                <p class="admin-field-hint">Linking this lets "Mark Received" add the received copies to this title's stock at a chosen branch.</p>
+              </label>
+              <label>
                 Quantity
                 <input type="number" min="1" [formControl]="form.controls.quantity" />
               </label>
@@ -8739,6 +8874,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   <option value="received">Received</option>
                   <option value="cancelled">Cancelled</option>
                 </select>
+                <p class="admin-field-hint">Switching to Received here just corrects the record — it won't add stock. Use the "Mark Received" action in the table for that.</p>
               </label>
               <label>
                 Ordered On
@@ -22754,8 +22890,15 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly checkoutBookIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly checkoutStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly checkoutDueDateControl = new FormControl(this.libraryDateString(14), { nonNullable: true, validators: [Validators.required] });
+  readonly checkoutBranchIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly checkingOutBook = signal(false);
   readonly checkoutError = signal('');
+  // The checkout being returned, while the admin confirms which branch it's physically being
+  // handed back to — defaults to the checkout's own branchId, but editable (see
+  // LibraryCheckoutRecord.returnedBranchId's own comment on why these can differ).
+  readonly returningLibraryCheckout = signal<LibraryCheckoutRecord | null>(null);
+  readonly returnLibraryCheckoutBranchIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly returnLibraryCheckoutError = signal('');
   readonly activeLibraryCheckouts = computed(() => this.managerData.libraryCheckouts().filter((checkout) => checkout.status === 'checked-out'));
   readonly checkoutBookSearchTerm = signal('');
   readonly checkoutBookDropdownOpen = signal(false);
@@ -25528,10 +25671,11 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   }
 
   async submitLibraryCheckout() {
-    if (this.checkoutBookIdControl.invalid || this.checkoutStudentIdControl.invalid || this.checkoutDueDateControl.invalid || this.checkingOutBook()) {
+    if (this.checkoutBookIdControl.invalid || this.checkoutStudentIdControl.invalid || this.checkoutDueDateControl.invalid || this.checkoutBranchIdControl.invalid || this.checkingOutBook()) {
       this.checkoutBookIdControl.markAsTouched();
       this.checkoutStudentIdControl.markAsTouched();
       this.checkoutDueDateControl.markAsTouched();
+      this.checkoutBranchIdControl.markAsTouched();
       return;
     }
 
@@ -25542,12 +25686,14 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
         bookId: this.checkoutBookIdControl.value,
         studentId: this.checkoutStudentIdControl.value,
         dueDate: this.checkoutDueDateControl.value,
+        branchId: this.checkoutBranchIdControl.value,
       }));
       this.checkoutBookIdControl.reset('');
       this.checkoutBookSearchTerm.set('');
       this.checkoutStudentIdControl.reset('');
       this.checkoutStudentSearchTerm.set('');
       this.checkoutDueDateControl.reset(this.libraryDateString(14));
+      this.checkoutBranchIdControl.reset('');
     } catch (error: any) {
       this.checkoutError.set(error?.error?.message || 'Could not check out this book. Please check your connection and try again.');
     } finally {
@@ -25555,11 +25701,28 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
   }
 
-  async markLibraryCheckoutReturned(checkout: LibraryCheckoutRecord) {
+  openReturnLibraryCheckoutForm(checkout: LibraryCheckoutRecord) {
+    this.returnLibraryCheckoutBranchIdControl.setValue(checkout.branchId);
+    this.returnLibraryCheckoutError.set('');
+    this.returningLibraryCheckout.set(checkout);
+  }
+
+  closeReturnLibraryCheckoutForm() {
+    this.returningLibraryCheckout.set(null);
+  }
+
+  async confirmLibraryCheckoutReturn() {
+    const checkout = this.returningLibraryCheckout();
+    if (!checkout || this.returnLibraryCheckoutBranchIdControl.invalid) {
+      this.returnLibraryCheckoutBranchIdControl.markAsTouched();
+      return;
+    }
+
     try {
-      await firstValueFrom(this.managerData.returnLibraryCheckout(checkout.id));
-    } catch {
-      alert('Failed to mark this book as returned. Please check your connection and try again.');
+      await firstValueFrom(this.managerData.returnLibraryCheckout(checkout.id, this.returnLibraryCheckoutBranchIdControl.value));
+      this.closeReturnLibraryCheckoutForm();
+    } catch (error: any) {
+      this.returnLibraryCheckoutError.set(error?.error?.message || 'Failed to mark this book as returned. Please check your connection and try again.');
     }
   }
 
@@ -25643,11 +25806,32 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
   }
 
-  async submitFulfillLibraryHold(hold: LibraryHoldRecord) {
+  readonly fulfillingLibraryHold = signal<LibraryHoldRecord | null>(null);
+  readonly fulfillLibraryHoldBranchIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly fulfillLibraryHoldError = signal('');
+
+  openFulfillLibraryHoldForm(hold: LibraryHoldRecord) {
+    this.fulfillLibraryHoldBranchIdControl.reset('');
+    this.fulfillLibraryHoldError.set('');
+    this.fulfillingLibraryHold.set(hold);
+  }
+
+  closeFulfillLibraryHoldForm() {
+    this.fulfillingLibraryHold.set(null);
+  }
+
+  async confirmFulfillLibraryHold() {
+    const hold = this.fulfillingLibraryHold();
+    if (!hold || this.fulfillLibraryHoldBranchIdControl.invalid) {
+      this.fulfillLibraryHoldBranchIdControl.markAsTouched();
+      return;
+    }
+
     try {
-      await firstValueFrom(this.managerData.fulfillLibraryHold(hold.id, this.libraryDateString(14)));
+      await firstValueFrom(this.managerData.fulfillLibraryHold(hold.id, this.libraryDateString(14), this.fulfillLibraryHoldBranchIdControl.value));
+      this.closeFulfillLibraryHoldForm();
     } catch (error: any) {
-      alert(error?.error?.message || 'Could not fulfil this hold. Please check your connection and try again.');
+      this.fulfillLibraryHoldError.set(error?.error?.message || 'Could not fulfil this hold. Please check your connection and try again.');
     }
   }
 
@@ -26023,6 +26207,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       title: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       supplierId: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
       budgetId: new FormControl('', { nonNullable: true }),
+      resourceId: new FormControl('', { nonNullable: true }),
       quantity: new FormControl(1, { nonNullable: true, validators: [Validators.required, Validators.min(1)] }),
       unitCost: new FormControl(0, { nonNullable: true, validators: [Validators.required, Validators.min(0)] }),
       status: new FormControl<LibraryOrderStatus>('ordered', { nonNullable: true, validators: [Validators.required] }),
@@ -26037,6 +26222,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       title: value.title,
       supplierId: value.supplierId,
       budgetId: value.budgetId || null,
+      resourceId: value.resourceId || null,
       quantity: Number(value.quantity),
       unitCost: Number(value.unitCost),
       status: value.status,
@@ -26046,7 +26232,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   }
 
   openAddLibraryOrderForm() {
-    this.addLibraryOrderForm.reset({ title: '', supplierId: '', budgetId: '', quantity: 1, unitCost: 0, status: 'ordered', orderedOn: this.libraryDateString(0), notes: '' });
+    this.addLibraryOrderForm.reset({ title: '', supplierId: '', budgetId: '', resourceId: '', quantity: 1, unitCost: 0, status: 'ordered', orderedOn: this.libraryDateString(0), notes: '' });
     this.libraryOrderFormError.set('');
     this.showAddLibraryOrderModal.set(true);
   }
@@ -26075,6 +26261,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       title: order.title,
       supplierId: order.supplierId,
       budgetId: order.budgetId ?? '',
+      resourceId: order.resourceId ?? '',
       quantity: order.quantity,
       unitCost: order.unitCost,
       status: order.status,
@@ -26118,6 +26305,38 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       }
     } catch {
       alert(`Failed to remove the order for "${order.title}". Please check your connection and try again.`);
+    }
+  }
+
+  readonly receivingLibraryOrder = signal<LibraryOrderRecord | null>(null);
+  readonly receiveLibraryOrderBranchIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly receiveLibraryOrderError = signal('');
+
+  openReceiveLibraryOrderForm(order: LibraryOrderRecord) {
+    this.receiveLibraryOrderBranchIdControl.reset('');
+    this.receiveLibraryOrderError.set('');
+    this.receivingLibraryOrder.set(order);
+  }
+
+  closeReceiveLibraryOrderForm() {
+    this.receivingLibraryOrder.set(null);
+  }
+
+  async confirmReceiveLibraryOrder() {
+    const order = this.receivingLibraryOrder();
+    if (!order) {
+      return;
+    }
+    if (order.resourceId && this.receiveLibraryOrderBranchIdControl.invalid) {
+      this.receiveLibraryOrderBranchIdControl.markAsTouched();
+      return;
+    }
+
+    try {
+      await firstValueFrom(this.managerData.receiveLibraryOrder(order.id, order.resourceId ? this.receiveLibraryOrderBranchIdControl.value : null));
+      this.closeReceiveLibraryOrderForm();
+    } catch (error: any) {
+      this.receiveLibraryOrderError.set(error?.error?.message || 'Could not mark this order as received. Please check your connection and try again.');
     }
   }
 

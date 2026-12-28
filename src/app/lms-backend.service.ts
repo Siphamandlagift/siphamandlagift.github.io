@@ -842,12 +842,12 @@ export class LmsBackendService {
     return this.http.delete<void>(`${this.config.baseUrl}/library/resources/${resourceId}`);
   }
 
-  checkoutLibraryBook(input: { bookId: string; studentId: string; dueDate: string }): Observable<LibraryCheckoutRecord> {
+  checkoutLibraryBook(input: { bookId: string; studentId: string; dueDate: string; branchId: string }): Observable<LibraryCheckoutRecord> {
     return this.http.post<LibraryCheckoutRecord>(`${this.config.baseUrl}/library/checkouts`, input);
   }
 
-  returnLibraryCheckout(checkoutId: string): Observable<LibraryCheckoutRecord> {
-    return this.http.put<LibraryCheckoutRecord>(`${this.config.baseUrl}/library/checkouts/${checkoutId}/return`, {});
+  returnLibraryCheckout(checkoutId: string, branchId: string): Observable<LibraryCheckoutRecord> {
+    return this.http.put<LibraryCheckoutRecord>(`${this.config.baseUrl}/library/checkouts/${checkoutId}/return`, { branchId });
   }
 
   setLibraryCheckoutFine(checkoutId: string, fineAmount: number, fineStatus: LibraryFineStatus): Observable<LibraryCheckoutRecord> {
@@ -866,8 +866,8 @@ export class LmsBackendService {
     return this.http.put<LibraryHoldRecord>(`${this.config.baseUrl}/library/holds/${holdId}/cancel`, {});
   }
 
-  fulfillLibraryHold(holdId: string, dueDate: string): Observable<LibraryHoldRecord> {
-    return this.http.put<LibraryHoldRecord>(`${this.config.baseUrl}/library/holds/${holdId}/fulfill`, { dueDate });
+  fulfillLibraryHold(holdId: string, dueDate: string, branchId: string): Observable<LibraryHoldRecord> {
+    return this.http.put<LibraryHoldRecord>(`${this.config.baseUrl}/library/holds/${holdId}/fulfill`, { dueDate, branchId });
   }
 
   searchInterlibraryNetwork(query: string): Observable<InterlibraryNetworkSearchResult[]> {
@@ -979,6 +979,10 @@ export class LmsBackendService {
 
   deleteLibraryOrder(orderId: string): Observable<void> {
     return this.http.delete<void>(`${this.config.baseUrl}/library/orders/${orderId}`);
+  }
+
+  receiveLibraryOrder(orderId: string, branchId: string | null): Observable<LibraryOrderRecord> {
+    return this.http.put<LibraryOrderRecord>(`${this.config.baseUrl}/library/orders/${orderId}/receive`, { branchId });
   }
 
   createLibrarySubscription(input: LibrarySubscriptionInput): Observable<LibrarySubscriptionRecord> {

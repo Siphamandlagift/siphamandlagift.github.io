@@ -691,8 +691,14 @@ export type LibraryCheckoutRecord = {
   bookId: string;
   studentId: string;
   status: LibraryCheckoutStatus;
+  // The LibraryBranchRecord id the book physically left from — see the server's identical field
+  // comment (contracts.ts) for why this is a circulation record, not a copy move.
+  branchId: string;
   checkedOutAt: string;
   returnedAt: string | null;
+  // The branch the book was physically handed back to — can differ from branchId (a patron can
+  // return at a different branch than they borrowed from). null until returned.
+  returnedBranchId: string | null;
   // Bare "YYYY-MM-DD" — "overdue" is derived client-side by comparing this to today, never stored.
   dueDate: string;
   // Circulation and user services' fines — deliberately manual, admin-entered.
@@ -795,6 +801,10 @@ export type LibraryOrderRecord = {
   title: string;
   supplierId: string;
   budgetId: string | null;
+  // Optional link to an existing catalog resource — see the server's identical field comment
+  // (contracts.ts). Lets receiveLibraryOrder add the received quantity to that resource's
+  // totalCopies and create tracked copies for it at a chosen branch.
+  resourceId: string | null;
   quantity: number;
   unitCost: number;
   status: LibraryOrderStatus;
@@ -4536,14 +4546,14 @@ export class TrainingManagerDataService {
     );
   }
 
-  checkoutLibraryBook(input: { bookId: string; studentId: string; dueDate: string }): Observable<LibraryCheckoutRecord> {
+  checkoutLibraryBook(input: { bookId: string; studentId: string; dueDate: string; branchId: string }): Observable<LibraryCheckoutRecord> {
     return this.backend.checkoutLibraryBook(input).pipe(
       tap((checkout) => this.libraryCheckoutsSignal.update((checkouts) => [...checkouts, checkout])),
     );
   }
 
-  returnLibraryCheckout(checkoutId: string): Observable<LibraryCheckoutRecord> {
-    return this.backend.returnLibraryCheckout(checkoutId).pipe(
+  returnLibraryCheckout(checkoutId: string, branchId: string): Observable<LibraryCheckoutRecord> {
+    return this.backend.returnLibraryCheckout(checkoutId, branchId).pipe(
       tap((checkout) => this.libraryCheckoutsSignal.update((checkouts) => checkouts.map((entry) => (entry.id === checkout.id ? checkout : entry)))),
     );
   }
@@ -4570,8 +4580,8 @@ export class TrainingManagerDataService {
     );
   }
 
-  fulfillLibraryHold(holdId: string, dueDate: string): Observable<LibraryHoldRecord> {
-    return this.backend.fulfillLibraryHold(holdId, dueDate).pipe(
+  fulfillLibraryHold(holdId: string, dueDate: string, branchId: string): Observable<LibraryHoldRecord> {
+    return this.backend.fulfillLibraryHold(holdId, dueDate, branchId).pipe(
       tap((hold) => {
         this.libraryHoldsSignal.update((holds) => holds.map((entry) => (entry.id === hold.id ? hold : entry)));
         if (hold.checkoutId) {
@@ -4736,6 +4746,20 @@ export class TrainingManagerDataService {
   updateLibraryOrder(orderId: string, input: LibraryOrderInput): Observable<LibraryOrderRecord> {
     return this.backend.updateLibraryOrder(orderId, input).pipe(
       tap((order) => this.libraryOrdersSignal.update((orders) => orders.map((entry) => (entry.id === order.id ? order : entry)))),
+    );
+  }
+
+  receiveLibraryOrder(orderId: string, branchId: string | null): Observable<LibraryOrderRecord> {
+    return this.backend.receiveLibraryOrder(orderId, branchId).pipe(
+      tap((order) => {
+        this.libraryOrdersSignal.update((orders) => orders.map((entry) => (entry.id === order.id ? order : entry)));
+        if (order.resourceId) {
+          // Receiving a linked order also bumped that resource's totalCopies and created new
+          // tracked copies server-side (see receiveLibraryOrder, repository.ts) — neither of which
+          // this response carries, so pick them up with a fresh bootstrap rather than going stale.
+          this.refreshForCurrentSession();
+        }
+      }),
     );
   }
 

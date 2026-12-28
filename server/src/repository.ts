@@ -4978,7 +4978,7 @@ export class LmsRepository {
   // copy of one book to one student, the only difference being whether a pending hold triggered
   // it. Mutates and writes `data` itself (the caller has already read it) so fulfillLibraryHold
   // can fold the hold-status update into the very same write.
-  private performLibraryCheckout(data: LmsDataStore, bookId: string, studentId: string, dueDate: string): LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' } {
+  private performLibraryCheckout(data: LmsDataStore, bookId: string, studentId: string, dueDate: string, branchId: string): LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' | 'branch-not-found' } {
     const book = data.libraryResources.find((entry) => entry.id === bookId);
     if (!book) {
       return { errorCode: 'book-not-found' };
@@ -4992,6 +4992,9 @@ export class LmsRepository {
     if (!data.students.some((student) => student.id === studentId)) {
       return { errorCode: 'student-not-found' };
     }
+    if (!data.libraryBranches.some((branch) => branch.id === branchId)) {
+      return { errorCode: 'branch-not-found' };
+    }
 
     const activeCheckouts = data.libraryCheckouts.filter((checkout) => checkout.bookId === bookId && checkout.status === 'checked-out').length;
     if (activeCheckouts >= (book.totalCopies ?? 0)) {
@@ -5003,8 +5006,10 @@ export class LmsRepository {
       bookId,
       studentId,
       status: 'checked-out',
+      branchId,
       checkedOutAt: new Date().toISOString(),
       returnedAt: null,
+      returnedBranchId: null,
       dueDate,
       fineAmount: 0,
       fineStatus: 'none',
@@ -5017,9 +5022,9 @@ export class LmsRepository {
   // Error results use `errorCode`, not `status` — LibraryCheckoutRecord already has its own
   // `status` field ('checked-out' | 'returned'), so a shared `status` key on the error branch
   // would make `'status' in result` true for the success case too.
-  async checkoutLibraryBook(bookId: string, studentId: string, dueDate: string): Promise<LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' }> {
+  async checkoutLibraryBook(bookId: string, studentId: string, dueDate: string, branchId: string): Promise<LibraryCheckoutRecord | { errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' | 'branch-not-found' }> {
     const data = await this.read();
-    const result = this.performLibraryCheckout(data, bookId, studentId, dueDate);
+    const result = this.performLibraryCheckout(data, bookId, studentId, dueDate, branchId);
     if ('errorCode' in result) {
       return result;
     }
@@ -5028,7 +5033,7 @@ export class LmsRepository {
     return result;
   }
 
-  async returnLibraryCheckout(checkoutId: string): Promise<LibraryCheckoutRecord | { errorCode: 'not-found' | 'already-returned' }> {
+  async returnLibraryCheckout(checkoutId: string, returnedBranchId: string): Promise<LibraryCheckoutRecord | { errorCode: 'not-found' | 'already-returned' | 'branch-not-found' }> {
     const data = await this.read();
     const checkoutIndex = data.libraryCheckouts.findIndex((entry) => entry.id === checkoutId);
     if (checkoutIndex === -1) {
@@ -5037,11 +5042,15 @@ export class LmsRepository {
     if (data.libraryCheckouts[checkoutIndex].status === 'returned') {
       return { errorCode: 'already-returned' };
     }
+    if (!data.libraryBranches.some((branch) => branch.id === returnedBranchId)) {
+      return { errorCode: 'branch-not-found' };
+    }
 
     const updatedCheckout: LibraryCheckoutRecord = {
       ...data.libraryCheckouts[checkoutIndex],
       status: 'returned',
       returnedAt: new Date().toISOString(),
+      returnedBranchId,
     };
 
     data.libraryCheckouts[checkoutIndex] = updatedCheckout;
@@ -5155,7 +5164,7 @@ export class LmsRepository {
   // for both the new checkout and the hold's own status change, so they can't end up
   // inconsistent (a fulfilled hold with no matching checkout, or vice versa) if a write failed
   // partway through.
-  async fulfillLibraryHold(holdId: string, dueDate: string): Promise<LibraryHoldRecord | { errorCode: 'not-found' | 'not-pending' | 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' }> {
+  async fulfillLibraryHold(holdId: string, dueDate: string, branchId: string): Promise<LibraryHoldRecord | { errorCode: 'not-found' | 'not-pending' | 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' | 'branch-not-found' }> {
     const data = await this.read();
     const holdIndex = data.libraryHolds.findIndex((entry) => entry.id === holdId);
     if (holdIndex === -1) {
@@ -5166,7 +5175,7 @@ export class LmsRepository {
       return { errorCode: 'not-pending' };
     }
 
-    const checkoutResult = this.performLibraryCheckout(data, hold.bookId, hold.studentId, dueDate);
+    const checkoutResult = this.performLibraryCheckout(data, hold.bookId, hold.studentId, dueDate, branchId);
     if ('errorCode' in checkoutResult) {
       return checkoutResult;
     }
@@ -5546,12 +5555,14 @@ export class LmsRepository {
       return null;
     }
     const budgetId = input.budgetId && data.libraryBudgets.some((budget) => budget.id === input.budgetId) ? input.budgetId : null;
+    const resourceId = input.resourceId && data.libraryResources.some((resource) => resource.id === input.resourceId && resource.type === 'book') ? input.resourceId : null;
 
     const order: LibraryOrderRecord = {
       id: `library-order-${Date.now()}`,
       title,
       supplierId,
       budgetId,
+      resourceId,
       quantity,
       unitCost: input.unitCost,
       status: input.status,
@@ -5584,6 +5595,7 @@ export class LmsRepository {
       return null;
     }
     const budgetId = input.budgetId && data.libraryBudgets.some((budget) => budget.id === input.budgetId) ? input.budgetId : null;
+    const resourceId = input.resourceId && data.libraryResources.some((resource) => resource.id === input.resourceId && resource.type === 'book') ? input.resourceId : null;
     const existingOrder = data.libraryOrders[orderIndex];
 
     const updatedOrder: LibraryOrderRecord = {
@@ -5591,6 +5603,7 @@ export class LmsRepository {
       title,
       supplierId,
       budgetId,
+      resourceId,
       quantity,
       unitCost: input.unitCost,
       status: input.status,
@@ -5600,6 +5613,62 @@ export class LmsRepository {
     };
 
     data.libraryOrders[orderIndex] = updatedOrder;
+    await this.write(data);
+    return updatedOrder;
+  }
+
+  // Marking an order received is the only path that actually touches the catalog: when it's
+  // linked to a resource (see LibraryOrderRecord.resourceId's own comment), this bumps that
+  // resource's totalCopies by the order's quantity and creates that many new tracked copies at
+  // the chosen branch, since an acquisitions order's whole point is adding lendable stock. An
+  // order with no linked resource (not catalogued yet) just flips its own status/receivedOn,
+  // exactly as the generic updateLibraryOrder path always did — there's nothing to create copies
+  // against yet. A dedicated method rather than folding this into updateLibraryOrder, because
+  // refusing to run twice (status must still be 'ordered') is what stops re-receiving an
+  // already-received order from double-counting the copies/totalCopies bump.
+  async receiveLibraryOrder(orderId: string, branchId: string | null): Promise<LibraryOrderRecord | { errorCode: 'not-found' | 'invalid-status' | 'branch-not-found' }> {
+    const data = await this.read();
+    const orderIndex = data.libraryOrders.findIndex((order) => order.id === orderId);
+    if (orderIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const order = data.libraryOrders[orderIndex];
+    if (order.status !== 'ordered') {
+      return { errorCode: 'invalid-status' };
+    }
+
+    if (order.resourceId) {
+      if (!branchId || !data.libraryBranches.some((branch) => branch.id === branchId)) {
+        return { errorCode: 'branch-not-found' };
+      }
+
+      const resourceIndex = data.libraryResources.findIndex((resource) => resource.id === order.resourceId);
+      if (resourceIndex !== -1) {
+        const resource = data.libraryResources[resourceIndex];
+        data.libraryResources[resourceIndex] = { ...resource, totalCopies: (resource.totalCopies ?? 0) + order.quantity };
+
+        const existingCopyCount = data.libraryItemCopies.filter((copy) => copy.resourceId === order.resourceId).length;
+        for (let i = 1; i <= order.quantity; i += 1) {
+          data.libraryItemCopies.push({
+            id: `library-item-copy-${Date.now()}-${i}`,
+            resourceId: order.resourceId,
+            copyNumber: String(existingCopyCount + i),
+            location: branchId,
+            condition: 'good',
+            notes: `Received from order "${order.title}".`,
+            createdOn: this.formatDisplayDate(new Date()),
+          });
+        }
+      }
+    }
+
+    const updatedOrder: LibraryOrderRecord = {
+      ...order,
+      status: 'received',
+      receivedOn: new Date().toISOString(),
+    };
+    data.libraryOrders[orderIndex] = updatedOrder;
+
     await this.write(data);
     return updatedOrder;
   }

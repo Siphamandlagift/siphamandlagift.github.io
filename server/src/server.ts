@@ -1,5 +1,4 @@
 import 'dotenv/config';
-// ...existing code...
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1303,6 +1302,11 @@ const libraryCheckoutInputSchema = z.object({
   // client defaults this to +14 days but always sends an explicit value, same "no server-side
   // default" convention as createCompanySchema's dates.
   dueDate: z.string().min(1),
+  branchId: z.string().min(1),
+});
+
+const libraryReturnCheckoutInputSchema = z.object({
+  branchId: z.string().min(1),
 });
 
 const libraryHoldInputSchema = z.object({
@@ -1312,6 +1316,7 @@ const libraryHoldInputSchema = z.object({
 
 const libraryFulfillHoldInputSchema = z.object({
   dueDate: z.string().min(1),
+  branchId: z.string().min(1),
 });
 
 const libraryFineInputSchema = z.object({
@@ -1346,12 +1351,17 @@ const libraryOrderInputSchema = z.object({
   title: z.string().min(1),
   supplierId: z.string().min(1),
   budgetId: z.string().nullable().optional(),
+  resourceId: z.string().nullable().optional(),
   quantity: z.number().int().min(1),
   unitCost: z.number().min(0),
   status: z.enum(['ordered', 'received', 'cancelled']),
   orderedOn: z.string().min(1),
   notes: z.string(),
-}).transform((input) => ({ ...input, budgetId: input.budgetId ?? null }));
+}).transform((input) => ({ ...input, budgetId: input.budgetId ?? null, resourceId: input.resourceId ?? null }));
+
+const libraryReceiveOrderInputSchema = z.object({
+  branchId: z.string().nullable().optional(),
+}).transform((input) => ({ ...input, branchId: input.branchId ?? null }));
 
 const librarySubscriptionInputSchema = z.object({
   title: z.string().min(1),
@@ -4828,12 +4838,13 @@ app.delete('/api/library/resources/:resourceId', requireAdministrator, requireLi
 
 // Shared by the checkout and fulfill-hold routes below — both report the same checkout-side
 // errorCodes, so this maps either result to the same response shape.
-function respondWithLibraryCheckoutError(response: express.Response, errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available'): void {
+function respondWithLibraryCheckoutError(response: express.Response, errorCode: 'book-not-found' | 'not-a-book' | 'student-not-found' | 'no-copies-available' | 'branch-not-found'): void {
   const messagesByCode: Record<typeof errorCode, string> = {
     'book-not-found': 'Book not found.',
     'not-a-book': 'Only books can be checked out — electronic resources and research material are always accessible via their link.',
     'student-not-found': 'Learner not found.',
     'no-copies-available': 'No copies of this book are available right now.',
+    'branch-not-found': 'Branch not found.',
   };
   response.status(errorCode === 'no-copies-available' ? 409 : 404).json({ message: messagesByCode[errorCode] });
 }
@@ -4842,7 +4853,7 @@ app.post('/api/library/checkouts', requireAdministrator, requireLibraryManagemen
   try {
     const repository = request.repository!;
     const body = libraryCheckoutInputSchema.parse(request.body);
-    const result = await repository.checkoutLibraryBook(body.bookId, body.studentId, body.dueDate);
+    const result = await repository.checkoutLibraryBook(body.bookId, body.studentId, body.dueDate, body.branchId);
 
     if ('errorCode' in result) {
       respondWithLibraryCheckoutError(response, result.errorCode);
@@ -4858,12 +4869,16 @@ app.post('/api/library/checkouts', requireAdministrator, requireLibraryManagemen
 app.put('/api/library/checkouts/:checkoutId/return', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
     const repository = request.repository!;
-    const result = await repository.returnLibraryCheckout(request.params['checkoutId'] as string);
+    const body = libraryReturnCheckoutInputSchema.parse(request.body);
+    const result = await repository.returnLibraryCheckout(request.params['checkoutId'] as string, body.branchId);
 
     if ('errorCode' in result) {
-      response.status(result.errorCode === 'not-found' ? 404 : 409).json({
-        message: result.errorCode === 'not-found' ? 'Checkout record not found.' : 'This copy has already been returned.',
-      });
+      const messagesByCode: Record<typeof result.errorCode, string> = {
+        'not-found': 'Checkout record not found.',
+        'already-returned': 'This copy has already been returned.',
+        'branch-not-found': 'Branch not found.',
+      };
+      response.status(result.errorCode === 'not-found' || result.errorCode === 'branch-not-found' ? 404 : 409).json({ message: messagesByCode[result.errorCode] });
       return;
     }
 
@@ -4952,7 +4967,7 @@ app.put('/api/library/holds/:holdId/fulfill', requireAdministrator, requireLibra
   try {
     const repository = request.repository!;
     const body = libraryFulfillHoldInputSchema.parse(request.body);
-    const result = await repository.fulfillLibraryHold(request.params['holdId'] as string, body.dueDate);
+    const result = await repository.fulfillLibraryHold(request.params['holdId'] as string, body.dueDate, body.branchId);
 
     if ('errorCode' in result) {
       if (result.errorCode === 'not-found') {
@@ -5476,6 +5491,26 @@ app.delete('/api/library/orders/:orderId', requireAdministrator, requireLibraryM
       return;
     }
     response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/orders/:orderId/receive', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryReceiveOrderInputSchema.parse(request.body);
+    const result = await repository.receiveLibraryOrder(request.params['orderId'] as string, body.branchId);
+    if ('errorCode' in result) {
+      const messagesByCode: Record<typeof result.errorCode, string> = {
+        'not-found': 'Order not found.',
+        'invalid-status': 'This order has already been received or cancelled.',
+        'branch-not-found': 'Pick a branch for the received copies to go to.',
+      };
+      response.status(result.errorCode === 'not-found' ? 404 : result.errorCode === 'branch-not-found' ? 400 : 409).json({ message: messagesByCode[result.errorCode] });
+      return;
+    }
+    response.json(result);
   } catch (error) {
     next(error);
   }

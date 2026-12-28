@@ -872,8 +872,18 @@ export type LibraryCheckoutRecord = {
   bookId: string;
   studentId: string;
   status: LibraryCheckoutStatus;
+  // The LibraryBranchRecord id the book physically left from — required, since the admin always
+  // hands a physical copy over at one specific branch counter. Not tied to a specific
+  // LibraryItemCopyRecord (same "a checkout isn't tied to one specific copy" simplification as
+  // availableCopies), so this doesn't move any copy's own `location` the way completing a branch
+  // transfer does — it's a circulation record of where the loan happened, nothing more.
+  branchId: string;
   checkedOutAt: string;
   returnedAt: string | null;
+  // The branch the book was physically handed back to — defaults to `branchId` when returned, but
+  // can differ (a patron can return at a more convenient branch than the one they borrowed from).
+  // null until returned.
+  returnedBranchId: string | null;
   // Bare "YYYY-MM-DD" (no time component, same convention as SubscriptionRecord.startDate/
   // endDate) — the admin picks the loan period when checking a book out (see
   // libraryCheckoutInputSchema). "Overdue" is never stored; it's always derived by comparing
@@ -979,6 +989,12 @@ export type LibraryOrderRecord = {
   supplierId: string;
   // Optional — an order doesn't have to be drawn against a tracked budget.
   budgetId: string | null;
+  // Optional — acquisitions happens before cataloguing, so a brand-new title an order was placed
+  // for often doesn't exist as a LibraryResourceRecord yet. When it does (or once the admin has
+  // catalogued it), linking it here is what lets receiveLibraryOrder (repository.ts) add the
+  // received quantity to that resource's totalCopies and create tracked copies for it at a chosen
+  // branch, instead of receipt being a purely financial/procurement event with no catalog effect.
+  resourceId: string | null;
   quantity: number;
   unitCost: number;
   status: LibraryOrderStatus;
