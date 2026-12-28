@@ -574,10 +574,46 @@ export type LibraryResourceRecord = {
   // search (see InterlibraryLoanRequestRecord below) — false by default, only ever meaningful
   // for type === 'book'.
   shareableForInterlibraryLoan: boolean;
+  // RDA's three "3M" elements (content/media/carrier type) — free text, all optional/blank.
+  contentType: string;
+  mediaType: string;
+  carrierType: string;
+  // Authority control — links to LibraryAuthorityRecord entries below rather than storing the
+  // heading text directly (see that type's own comment for why).
+  subjectHeadingIds: string[];
+  authorAuthorityId: string | null;
   createdOn: string;
 };
 
 export type LibraryResourceInput = Omit<LibraryResourceRecord, 'id' | 'createdOn'>;
+
+// Authority control for the library catalog — see the server's identical LibraryAuthorityRecord
+// for the full reasoning (one canonical "preferred heading" record every resource links to,
+// rather than free-text names/subjects that drift into near-duplicates across the catalog).
+export type LibraryAuthorityType = 'author' | 'subject';
+export type LibraryAuthorityHeadingType = 'topical' | 'name' | 'geographic' | 'genreForm';
+export type LibraryAuthoritySource = 'local' | 'lcsh' | 'lcnaf';
+
+export type LibraryAuthorityRecord = {
+  id: string;
+  type: LibraryAuthorityType;
+  headingType: LibraryAuthorityHeadingType | null;
+  preferredTerm: string;
+  variants: string[];
+  source: LibraryAuthoritySource;
+  sourceUri: string | null;
+  createdOn: string;
+};
+
+export type LibraryAuthorityInput = Omit<LibraryAuthorityRecord, 'id' | 'createdOn'>;
+
+// One hit from the live Library of Congress lookup (GET /api/library/authorities/lookup) —
+// not yet a saved LibraryAuthorityRecord until the admin chooses to import it.
+export type LibraryAuthorityLookupResult = {
+  preferredTerm: string;
+  sourceUri: string;
+  variants: string[];
+};
 
 export type LibraryCheckoutStatus = 'checked-out' | 'returned';
 
@@ -1134,6 +1170,9 @@ export class TrainingManagerDataService {
   private readonly libraryItemCopiesSignal = signal<LibraryItemCopyRecord[]>([]);
   private readonly libraryStockTakesSignal = signal<LibraryStockTakeRecord[]>([]);
   private readonly libraryStockTakeEntriesSignal = signal<LibraryStockTakeEntryRecord[]>([]);
+  // Authority control register — flat, ownerless, same "both roles see it all" visibility as
+  // librarySuppliers above.
+  private readonly libraryAuthoritiesSignal = signal<LibraryAuthorityRecord[]>([]);
   // Readable by every role (admin, manager, student) — same visibility as libraryResources/
   // libraryAvailableCopies above, since this backs the student-facing Digital Repository display
   // too, not just the admin's own management UI.
@@ -1392,6 +1431,7 @@ export class TrainingManagerDataService {
   readonly librarySerials = this.librarySerialsSignal.asReadonly();
   readonly librarySerialIssues = this.librarySerialIssuesSignal.asReadonly();
   readonly libraryItemCopies = this.libraryItemCopiesSignal.asReadonly();
+  readonly libraryAuthorities = this.libraryAuthoritiesSignal.asReadonly();
   readonly libraryStockTakes = this.libraryStockTakesSignal.asReadonly();
   readonly libraryStockTakeEntries = this.libraryStockTakeEntriesSignal.asReadonly();
   readonly libraryDigitalRepositoryItems = this.libraryDigitalRepositoryItemsSignal.asReadonly();
@@ -1902,6 +1942,7 @@ export class TrainingManagerDataService {
         this.libraryAnnouncementsSignal.set(bootstrap.libraryAnnouncements ?? []);
         this.libraryCalendarEventsSignal.set(bootstrap.libraryCalendarEvents ?? []);
         this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
+        this.libraryAuthoritiesSignal.set(bootstrap.libraryAuthorities ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
           ...localIdpEntriesByStudent,
@@ -4141,6 +4182,7 @@ export class TrainingManagerDataService {
           this.libraryAnnouncementsSignal.set(bootstrap.libraryAnnouncements ?? []);
           this.libraryCalendarEventsSignal.set(bootstrap.libraryCalendarEvents ?? []);
           this.libraryHelpTicketsSignal.set(bootstrap.libraryHelpTickets ?? []);
+          this.libraryAuthoritiesSignal.set(bootstrap.libraryAuthorities ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
           // dirty-merge logic assumes "local" and "server" are the same logical table, which is no
@@ -4562,6 +4604,30 @@ export class TrainingManagerDataService {
     return this.backend.deleteLibrarySupplier(supplierId).pipe(
       tap(() => this.librarySuppliersSignal.update((suppliers) => suppliers.filter((entry) => entry.id !== supplierId))),
     );
+  }
+
+  createLibraryAuthority(input: LibraryAuthorityInput): Observable<LibraryAuthorityRecord> {
+    return this.backend.createLibraryAuthority(input).pipe(
+      tap((authority) => this.libraryAuthoritiesSignal.update((authorities) => [...authorities, authority])),
+    );
+  }
+
+  updateLibraryAuthority(authorityId: string, input: LibraryAuthorityInput): Observable<LibraryAuthorityRecord> {
+    return this.backend.updateLibraryAuthority(authorityId, input).pipe(
+      tap((authority) => this.libraryAuthoritiesSignal.update((authorities) => authorities.map((entry) => (entry.id === authority.id ? authority : entry)))),
+    );
+  }
+
+  deleteLibraryAuthority(authorityId: string): Observable<void> {
+    return this.backend.deleteLibraryAuthority(authorityId).pipe(
+      tap(() => this.libraryAuthoritiesSignal.update((authorities) => authorities.filter((entry) => entry.id !== authorityId))),
+    );
+  }
+
+  // Live LCSH/LCNAF lookup — read-only, never touches libraryAuthoritiesSignal itself (see
+  // createLibraryAuthority above for turning a chosen hit into a saved local record).
+  lookupLibraryAuthority(type: LibraryAuthorityType, query: string): Observable<LibraryAuthorityLookupResult[]> {
+    return this.backend.lookupLibraryAuthority(type, query);
   }
 
   createLibraryBudget(input: LibraryBudgetInput): Observable<LibraryBudgetRecord> {

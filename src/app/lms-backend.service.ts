@@ -46,6 +46,10 @@ import type {
   InterlibraryNetworkSearchResult,
   LibrarySupplierInput,
   LibrarySupplierRecord,
+  LibraryAuthorityInput,
+  LibraryAuthorityRecord,
+  LibraryAuthorityType,
+  LibraryAuthorityLookupResult,
   LibraryBudgetInput,
   LibraryBudgetRecord,
   LibraryOrderInput,
@@ -168,6 +172,7 @@ export type LmsBootstrapResponse = {
   libraryItemCopies?: LibraryItemCopyRecord[];
   libraryStockTakes?: LibraryStockTakeRecord[];
   libraryStockTakeEntries?: LibraryStockTakeEntryRecord[];
+  libraryAuthorities?: LibraryAuthorityRecord[];
   // Added by the server's /api/bootstrap route handler — true exactly when `plan` above is
   // 'library' (see SubscriptionPlan's own comment server-side), not an independent toggle.
   libraryManagementEnabled?: boolean;
@@ -864,6 +869,25 @@ export class LmsBackendService {
 
   deleteLibrarySupplier(supplierId: string): Observable<void> {
     return this.http.delete<void>(`${this.config.baseUrl}/library/suppliers/${supplierId}`);
+  }
+
+  createLibraryAuthority(input: LibraryAuthorityInput): Observable<LibraryAuthorityRecord> {
+    return this.http.post<LibraryAuthorityRecord>(`${this.config.baseUrl}/library/authorities`, input);
+  }
+
+  updateLibraryAuthority(authorityId: string, input: LibraryAuthorityInput): Observable<LibraryAuthorityRecord> {
+    return this.http.put<LibraryAuthorityRecord>(`${this.config.baseUrl}/library/authorities/${authorityId}`, input);
+  }
+
+  deleteLibraryAuthority(authorityId: string): Observable<void> {
+    return this.http.delete<void>(`${this.config.baseUrl}/library/authorities/${authorityId}`);
+  }
+
+  lookupLibraryAuthority(type: LibraryAuthorityType, query: string): Observable<LibraryAuthorityLookupResult[]> {
+    const params = new URLSearchParams({ type, q: query });
+    return this.http.get<{ results: LibraryAuthorityLookupResult[] }>(`${this.config.baseUrl}/library/authorities/lookup?${params.toString()}`).pipe(
+      map((response) => response.results),
+    );
   }
 
   createLibraryBudget(input: LibraryBudgetInput): Observable<LibraryBudgetRecord> {

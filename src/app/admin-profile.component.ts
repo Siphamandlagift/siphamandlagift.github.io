@@ -72,6 +72,12 @@ import {
   LibraryDigitalRepositoryItemRecord,
   LibraryAnnouncementRecord,
   LibraryCalendarEventRecord,
+  LibraryAuthorityRecord,
+  LibraryAuthorityInput,
+  LibraryAuthorityType,
+  LibraryAuthorityHeadingType,
+  LibraryAuthoritySource,
+  LibraryAuthorityLookupResult,
   LibraryHelpTicketRecord,
   TrainingQuestionType,
   VideoCheckpoint,
@@ -92,6 +98,17 @@ import { PowerPointWindowComponent } from './powerpoint-window.component';
 import { resolvePowerPointUploadType } from './powerpoint-preview';
 import { isFeatureAllowedForPlan } from './plan-features';
 import { readCompanyScopedCache, writeCompanyScopedCache } from './company-scoped-storage';
+import {
+  RDA_CONTENT_TYPES,
+  RDA_MEDIA_TYPES,
+  RDA_CARRIER_TYPES,
+  parseMarcIso2709,
+  parseMarcXml,
+  mapMarcRecordToImportRow,
+  buildMarcRecordForResource,
+  serializeMarcRecordsToXml,
+  buildDublinCoreXmlForResources,
+} from './library-cataloguing.util';
 
 type AdminPanel = 'dashboard' | 'users' | 'reports' | 'succession' | 'settings' | 'courses' | 'enrollment' | 'training-providers' | 'training-programmes' | 'library';
 
@@ -569,6 +586,14 @@ type TrainingProgrammeFormControls = {
 
 type TrainingProgrammeFormGroup = FormGroup<TrainingProgrammeFormControls>;
 
+type LibraryAuthorityFormControls = {
+  type: FormControl<LibraryAuthorityType>;
+  headingType: FormControl<LibraryAuthorityHeadingType>;
+  preferredTerm: FormControl<string>;
+};
+
+type LibraryAuthorityFormGroup = FormGroup<LibraryAuthorityFormControls>;
+
 type LibraryResourceFormControls = {
   type: FormControl<LibraryResourceType>;
   title: FormControl<string>;
@@ -585,6 +610,11 @@ type LibraryResourceFormControls = {
   classification: FormControl<string>;
   barcode: FormControl<string>;
   shareableForInterlibraryLoan: FormControl<boolean>;
+  contentType: FormControl<string>;
+  mediaType: FormControl<string>;
+  carrierType: FormControl<string>;
+  subjectHeadingIds: FormControl<string[]>;
+  authorAuthorityId: FormControl<string | null>;
 };
 
 type LibraryResourceFormGroup = FormGroup<LibraryResourceFormControls>;
@@ -926,6 +956,26 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     </svg>
                   </span>
                   <span>Catalog</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'cataloguing'" (click)="selectLibrarySubPanel('cataloguing')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <path d="M4 4.5h10l6 6V19.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <path d="M14 4.5V10.5h6" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"></path>
+                      <path d="M7 13.5h8M7 16.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                    </svg>
+                  </span>
+                  <span>Cataloguing (MARC21)</span>
+                </button>
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'authority-control'" (click)="selectLibrarySubPanel('authority-control')">
+                  <span class="admin-nav-subicon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+                      <circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.8"></circle>
+                      <path d="M3.5 19c0-3.04 2.8-5 5.5-5s5.5 1.96 5.5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                      <path d="M15 5.5h5.5M15 9.5h5.5M15 13.5h3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"></path>
+                    </svg>
+                  </span>
+                  <span>Authority Control</span>
                 </button>
                 <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'checkout'" (click)="selectLibrarySubPanel('checkout')">
                   <span class="admin-nav-subicon" aria-hidden="true">
@@ -6842,6 +6892,178 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
               </section>
               }
 
+              @if (librarySubPanel() === 'cataloguing') {
+              <section class="admin-section-card">
+                <div class="section-heading-block">
+                  <p class="eyebrow">Cataloguing</p>
+                  <h2>Import or export the catalog in standard library formats</h2>
+                  <p class="section-copy">
+                    Import reads MARC21 — either the classic binary ".mrc" file most ILS systems export, or MARCXML.
+                    Export writes MARCXML (a fully standard MARC21 interchange format) or simple Dublin Core XML.
+                  </p>
+                </div>
+
+                <div class="admin-bulk-upload-panel">
+                  <div class="admin-bulk-upload-actions">
+                    <label class="admin-upload-btn">
+                      <span>Import MARC21 file (.mrc or .xml)</span>
+                      <input type="file" accept=".mrc,.xml,application/marc,application/xml,text/xml" (change)="handleLibraryMarcImport($event)" />
+                    </label>
+                    <span class="admin-chip">{{ managerData.libraryResources().length }} resources in catalog</span>
+                  </div>
+                </div>
+
+                @if (libraryMarcImportMessage(); as message) {
+                  <div class="admin-upload-feedback" [class.admin-upload-feedback-error]="libraryMarcImportTone() === 'error'" role="status" aria-live="polite">
+                    {{ message }}
+                  </div>
+                }
+
+                @if (libraryMarcImportIssues().length) {
+                  <div class="admin-upload-issues" role="alert" aria-live="assertive">
+                    <div class="admin-upload-issues-title">Import notes</div>
+                    <div class="admin-upload-issues-copy">A record still imported even with a note below — MARC has no equivalent for some of this app's required fields (genre, shelving city), so review and correct those afterwards.</div>
+
+                    <ul class="admin-upload-issues-list">
+                      @for (issue of libraryMarcImportIssues(); track issue.lineNumber + issue.message) {
+                        <li>Record {{ issue.lineNumber }}: {{ issue.message }}</li>
+                      }
+                    </ul>
+                  </div>
+                }
+
+                <div class="admin-form-section-heading admin-form-span-full">Export</div>
+                <div class="admin-toolbar">
+                  <button type="button" class="admin-secondary-btn" (click)="exportLibraryCatalogAsMarcXml()">Export catalog as MARC21 (XML)</button>
+                  <button type="button" class="admin-secondary-btn" (click)="exportLibraryCatalogAsDublinCoreXml()">Export catalog as Dublin Core (XML)</button>
+                </div>
+              </section>
+              }
+
+              @if (librarySubPanel() === 'authority-control') {
+              <section class="admin-section-card">
+                <div class="section-heading-block">
+                  <p class="eyebrow">Authority Control</p>
+                  <h2>Preferred headings for authors and subjects</h2>
+                  <p class="section-copy">
+                    Every resource's author/subject links point at one of these records rather than storing the name
+                    text directly — renaming or merging a heading here updates it everywhere it's used in the catalog.
+                  </p>
+                </div>
+
+                <div class="admin-toolbar">
+                  <div class="admin-chip-row">
+                    <button type="button" class="admin-inline-btn" [class.active]="libraryAuthorityTypeFilter() === 'author'" (click)="libraryAuthorityTypeFilter.set('author')">Authors</button>
+                    <button type="button" class="admin-inline-btn" [class.active]="libraryAuthorityTypeFilter() === 'subject'" (click)="libraryAuthorityTypeFilter.set('subject')">Subjects</button>
+                  </div>
+                  <button type="button" class="admin-primary-btn" (click)="openAddLibraryAuthorityForm()">Add Local Heading</button>
+                </div>
+
+                <div class="admin-section-card">
+                  <div class="section-heading-block">
+                    <h2>Search the Library of Congress</h2>
+                    <p class="section-copy">Live lookup against id.loc.gov — {{ libraryAuthorityTypeFilter() === 'author' ? 'LC Name Authority File (LCNAF)' : 'LC Subject Headings (LCSH)' }}.</p>
+                  </div>
+                  <div class="admin-toolbar">
+                    <input
+                      type="search"
+                      class="admin-inline-search"
+                      [placeholder]="libraryAuthorityTypeFilter() === 'author' ? 'Search a person or organisation name…' : 'Search a subject heading…'"
+                      [value]="libraryAuthorityLcQuery()"
+                      (input)="libraryAuthorityLcQuery.set($any($event.target).value)"
+                      (keyup.enter)="searchLibraryAuthorityLc()" />
+                    <button type="button" class="admin-secondary-btn" [disabled]="libraryAuthorityLcSearching()" (click)="searchLibraryAuthorityLc()">
+                      {{ libraryAuthorityLcSearching() ? 'Searching…' : 'Search' }}
+                    </button>
+                  </div>
+                  @if (libraryAuthorityLcError()) {
+                    <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ libraryAuthorityLcError() }}</div>
+                  }
+                  @if (libraryAuthorityLcResults().length) {
+                    <div class="admin-notice-list">
+                      @for (result of libraryAuthorityLcResults(); track result.sourceUri) {
+                        <div class="admin-notice-row">
+                          <div class="admin-notice-copy">
+                            <strong>{{ result.preferredTerm }}</strong>
+                            <p>{{ result.sourceUri }}</p>
+                          </div>
+                          <button type="button" class="admin-inline-btn" (click)="importLibraryAuthorityLcResult(result)">Import</button>
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+
+                @if (libraryAuthorityFormError()) {
+                  <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ libraryAuthorityFormError() }}</div>
+                }
+
+                @if (showAddLibraryAuthorityModal() || editingLibraryAuthorityId()) {
+                  <div class="admin-edit-form">
+                    <label>
+                      Preferred term
+                      <input type="text" [formControl]="libraryAuthorityForm.controls.preferredTerm" placeholder="e.g. Mandela, Nelson, 1918-2013" />
+                    </label>
+                    @if (libraryAuthorityForm.controls.type.value === 'subject') {
+                      <label>
+                        Heading type
+                        <select [formControl]="libraryAuthorityForm.controls.headingType">
+                          <option value="topical">Topical</option>
+                          <option value="name">Name used as subject</option>
+                          <option value="geographic">Geographic</option>
+                          <option value="genreForm">Genre/Form</option>
+                        </select>
+                      </label>
+                    }
+                    <label class="admin-edit-form-span-2">
+                      Variant forms (comma-separated)
+                      <input type="text" [value]="libraryAuthorityVariantsText()" (input)="libraryAuthorityVariantsText.set($any($event.target).value)" placeholder="e.g. N. Mandela, Nelson Rolihlahla Mandela" />
+                    </label>
+                    <div class="admin-form-actions admin-edit-form-span-2">
+                      <button type="button" class="admin-primary-btn" (click)="saveLibraryAuthority()">{{ editingLibraryAuthorityId() ? 'Save Changes' : 'Add Heading' }}</button>
+                      <button type="button" class="admin-secondary-btn" (click)="cancelLibraryAuthorityForm()">Cancel</button>
+                    </div>
+                  </div>
+                }
+
+                <div class="training-provider-table-wrap">
+                  <div class="training-provider-row library-checkout-row training-provider-table-head">
+                    <span>Preferred term</span>
+                    <span>Variants</span>
+                    <span>Source</span>
+                    <span>Actions</span>
+                  </div>
+                  <div class="training-provider-list">
+                  @for (authority of filteredLibraryAuthorities(); track authority.id) {
+                    <article class="training-provider-row library-checkout-row">
+                      <div class="training-provider-cell training-provider-primary">
+                        <div class="admin-user-field-label">Preferred term</div>
+                        <div class="training-provider-name">{{ authority.preferredTerm }}</div>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Variants</div>
+                        <span>{{ authority.variants.join(', ') || '—' }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Source</div>
+                        <span class="provider-status-pill provider-status-pill-active">{{ authority.source === 'lcsh' ? 'LCSH' : authority.source === 'lcnaf' ? 'LCNAF' : 'Local' }}</span>
+                      </div>
+                      <div class="training-provider-cell training-provider-actions-cell">
+                        <div class="admin-user-field-label">Actions</div>
+                        <div class="admin-user-actions">
+                          <button type="button" class="admin-inline-btn" (click)="openEditLibraryAuthorityForm(authority)">Edit</button>
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryAuthority(authority)">Delete</button>
+                        </div>
+                      </div>
+                    </article>
+                  } @empty {
+                    <div class="admin-empty-state">No {{ libraryAuthorityTypeFilter() }} authority records yet.</div>
+                  }
+                  </div>
+                </div>
+              </section>
+              }
+
               @if (librarySubPanel() === 'checkout') {
               <section class="admin-section-card">
                 <div class="section-heading-block">
@@ -9126,6 +9348,92 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                 Barcode
                 <input type="text" [formControl]="form.controls.barcode" placeholder="Scanned or typed barcode value" />
               </label>
+              <div class="admin-form-section-heading admin-form-span-full">RDA &amp; Authority Control (optional)</div>
+              <label>
+                Content Type (RDA)
+                <input type="text" [formControl]="form.controls.contentType" list="library-rda-content-type-options" placeholder="e.g. text" />
+                <datalist id="library-rda-content-type-options">
+                  @for (option of rdaContentTypeOptions; track option.term) {
+                    <option [value]="option.term"></option>
+                  }
+                </datalist>
+              </label>
+              <label>
+                Media Type (RDA)
+                <input type="text" [formControl]="form.controls.mediaType" list="library-rda-media-type-options" placeholder="e.g. unmediated" />
+                <datalist id="library-rda-media-type-options">
+                  @for (option of rdaMediaTypeOptions; track option.term) {
+                    <option [value]="option.term"></option>
+                  }
+                </datalist>
+              </label>
+              <label>
+                Carrier Type (RDA)
+                <input type="text" [formControl]="form.controls.carrierType" list="library-rda-carrier-type-options" placeholder="e.g. volume" />
+                <datalist id="library-rda-carrier-type-options">
+                  @for (option of rdaCarrierTypeOptions; track option.term) {
+                    <option [value]="option.term"></option>
+                  }
+                </datalist>
+              </label>
+              <label class="admin-combobox-field">
+                Author authority link
+                <input
+                  type="text"
+                  class="admin-combobox-input"
+                  autocomplete="off"
+                  placeholder="Search an authority record…"
+                  [value]="libraryAuthorAuthoritySearchTerm()"
+                  (input)="onLibraryAuthorAuthorityInput($any($event.target).value, form)"
+                  (focus)="libraryAuthorAuthorityDropdownOpen.set(true)"
+                  (blur)="libraryAuthorAuthorityDropdownOpen.set(false)" />
+                @if (libraryAuthorAuthorityDropdownOpen()) {
+                  <div class="admin-combobox-options">
+                    @for (authority of filteredLibraryAuthorAuthorities(); track authority.id) {
+                      <button type="button" class="admin-combobox-option" (mousedown)="$event.preventDefault()" (click)="selectLibraryAuthorAuthority(form, authority)">
+                        <span>{{ authority.preferredTerm }}</span>
+                        <span class="admin-combobox-option-meta">{{ authority.source === 'lcnaf' ? 'LCNAF' : authority.source === 'lcsh' ? 'LCSH' : 'Local' }}</span>
+                      </button>
+                    } @empty {
+                      <div class="admin-combobox-empty">No author authority records match. Add one from Library → Authority Control.</div>
+                    }
+                  </div>
+                }
+              </label>
+              <div class="admin-form-span-full">
+                <div class="admin-chip-row">
+                  @for (subjectId of form.controls.subjectHeadingIds.value; track subjectId) {
+                    <span class="admin-chip">
+                      {{ libraryAuthorityLabel(subjectId) }}
+                      <button type="button" (click)="removeLibrarySubjectHeading(form, subjectId)" aria-label="Remove subject heading">&times;</button>
+                    </span>
+                  }
+                </div>
+                <label class="admin-combobox-field">
+                  Add a subject heading
+                  <input
+                    type="text"
+                    class="admin-combobox-input"
+                    autocomplete="off"
+                    placeholder="Search a subject heading…"
+                    [value]="librarySubjectSearchTerm()"
+                    (input)="onLibrarySubjectInput($any($event.target).value)"
+                    (focus)="librarySubjectDropdownOpen.set(true)"
+                    (blur)="librarySubjectDropdownOpen.set(false)" />
+                  @if (librarySubjectDropdownOpen()) {
+                    <div class="admin-combobox-options">
+                      @for (authority of filteredLibrarySubjectAuthorities(form); track authority.id) {
+                        <button type="button" class="admin-combobox-option" (mousedown)="$event.preventDefault()" (click)="addLibrarySubjectHeading(form, authority)">
+                          <span>{{ authority.preferredTerm }}</span>
+                          <span class="admin-combobox-option-meta">{{ authority.source === 'lcsh' ? 'LCSH' : 'Local' }}</span>
+                        </button>
+                      } @empty {
+                        <div class="admin-combobox-empty">No subject headings match. Add one from Library → Authority Control.</div>
+                      }
+                    </div>
+                  }
+                </label>
+              </div>
               @if (form.controls.type.value === 'book') {
                 <div class="admin-form-section-heading admin-form-span-full">Interlibrary Loans</div>
                 <label class="checkbox-label admin-edit-form-span-2">
@@ -14178,6 +14486,29 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
       padding: 0.42rem 0.72rem;
       background: rgba(56, 189, 248, 0.12);
       color: #0f4c81;
+    }
+
+    .admin-chip button {
+      margin-left: 0.4rem;
+      border: none;
+      background: transparent;
+      color: inherit;
+      font-size: 0.95rem;
+      line-height: 1;
+      cursor: pointer;
+      opacity: 0.7;
+    }
+
+    .admin-chip button:hover {
+      opacity: 1;
+    }
+
+    /* Only ever matched on Authority Control's Authors/Subjects toggle — no other
+       .admin-inline-btn in this file sets [class.active]. */
+    .admin-inline-btn.active {
+      background: var(--admin-primary);
+      border-color: var(--admin-primary);
+      color: #fff;
     }
 
     .admin-inline-search {
@@ -22291,7 +22622,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // Library's own left-pane sub-navigation — one sub-section's content shown at a time, instead
   // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
   // on one long page.
-  readonly librarySubPanel = signal<'catalog' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'notices-events' | 'help-desk' | 'reports'>('catalog');
+  readonly librarySubPanel = signal<'catalog' | 'cataloguing' | 'authority-control' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'notices-events' | 'help-desk' | 'reports'>('catalog');
   // Whether the Library sidebar item's nested sub-nav dropdown is shown — separate from
   // selectedPanel so the dropdown can be collapsed without navigating away from the Library
   // content itself (see toggleLibraryNav).
@@ -24210,6 +24541,11 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       classification: new FormControl('', { nonNullable: true }),
       barcode: new FormControl('', { nonNullable: true }),
       shareableForInterlibraryLoan: new FormControl(false, { nonNullable: true }),
+      contentType: new FormControl('', { nonNullable: true }),
+      mediaType: new FormControl('', { nonNullable: true }),
+      carrierType: new FormControl('', { nonNullable: true }),
+      subjectHeadingIds: new FormControl<string[]>([], { nonNullable: true }),
+      authorAuthorityId: new FormControl<string | null>(null),
     });
 
     // totalCopies only applies to a 'book'; link only to an 'electronic-resource'/'research-
@@ -24251,6 +24587,11 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       classification: value.classification.trim(),
       barcode: value.barcode.trim(),
       shareableForInterlibraryLoan: value.type === 'book' && value.shareableForInterlibraryLoan,
+      contentType: value.contentType,
+      mediaType: value.mediaType,
+      carrierType: value.carrierType,
+      subjectHeadingIds: value.subjectHeadingIds,
+      authorAuthorityId: value.authorAuthorityId,
     };
   }
 
@@ -24259,7 +24600,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       type: 'book', title: '', author: '', language: '', genre: '', totalCopies: 1, link: '', location: '',
       isbn: '', publisher: '', publicationYear: null, edition: '', classification: '', barcode: '',
       shareableForInterlibraryLoan: false,
+      contentType: '', mediaType: '', carrierType: '', subjectHeadingIds: [], authorAuthorityId: null,
     });
+    this.libraryAuthorAuthoritySearchTerm.set('');
     this.libraryResourceFormError.set('');
     this.showAddLibraryResourceModal.set(true);
   }
@@ -24537,6 +24880,15 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       classification: (record.get('classification') ?? '').trim(),
       barcode: (record.get('barcode') ?? '').trim(),
       shareableForInterlibraryLoan: type === 'book' && (rawShareable === 'yes' || rawShareable === 'true'),
+      // Not columns in the plain CSV/XLSX bulk-upload template — an admin cataloguing in bulk
+      // this way gets a plain bibliographic record; RDA content/media/carrier type and authority
+      // links (subject headings, linked author) are set afterwards via the resource editor, or
+      // populated directly by a MARC21 import (see importLibraryResourcesFromMarc).
+      contentType: '',
+      mediaType: '',
+      carrierType: '',
+      subjectHeadingIds: [],
+      authorAuthorityId: null,
     };
   }
 
@@ -24557,7 +24909,15 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       classification: resource.classification,
       barcode: resource.barcode,
       shareableForInterlibraryLoan: resource.shareableForInterlibraryLoan,
+      contentType: resource.contentType ?? '',
+      mediaType: resource.mediaType ?? '',
+      carrierType: resource.carrierType ?? '',
+      subjectHeadingIds: resource.subjectHeadingIds ?? [],
+      authorAuthorityId: resource.authorAuthorityId ?? null,
     });
+    this.libraryAuthorAuthoritySearchTerm.set(
+      resource.authorAuthorityId ? this.libraryAuthorityLabel(resource.authorAuthorityId) : '',
+    );
     this.libraryResourceFormError.set('');
     this.editingLibraryResourceId.set(resource.id);
   }
@@ -26191,6 +26551,298 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // ── Catalog: item copies (location/condition) ─────────────────────────
   readonly libraryLocationOptions = LIBRARY_LOCATIONS;
   readonly libraryGenreOptions = LIBRARY_GENRES;
+
+  // ── Catalog: RDA content/media/carrier type + authority-control linking ──
+  readonly rdaContentTypeOptions = RDA_CONTENT_TYPES;
+  readonly rdaMediaTypeOptions = RDA_MEDIA_TYPES;
+  readonly rdaCarrierTypeOptions = RDA_CARRIER_TYPES;
+
+  readonly libraryAuthorAuthoritySearchTerm = signal('');
+  readonly libraryAuthorAuthorityDropdownOpen = signal(false);
+  readonly filteredLibraryAuthorAuthorities = computed(() => {
+    const query = this.libraryAuthorAuthoritySearchTerm().trim().toLowerCase();
+    return this.managerData.libraryAuthorities()
+      .filter((authority) => authority.type === 'author')
+      .filter((authority) => !query || authority.preferredTerm.toLowerCase().includes(query));
+  });
+
+  onLibraryAuthorAuthorityInput(value: string, form: LibraryResourceFormGroup) {
+    this.libraryAuthorAuthoritySearchTerm.set(value);
+    this.libraryAuthorAuthorityDropdownOpen.set(true);
+    form.controls.authorAuthorityId.setValue(null);
+  }
+
+  selectLibraryAuthorAuthority(form: LibraryResourceFormGroup, authority: LibraryAuthorityRecord) {
+    form.controls.authorAuthorityId.setValue(authority.id);
+    this.libraryAuthorAuthoritySearchTerm.set(authority.preferredTerm);
+    this.libraryAuthorAuthorityDropdownOpen.set(false);
+  }
+
+  readonly librarySubjectSearchTerm = signal('');
+  readonly librarySubjectDropdownOpen = signal(false);
+
+  filteredLibrarySubjectAuthorities(form: LibraryResourceFormGroup) {
+    const query = this.librarySubjectSearchTerm().trim().toLowerCase();
+    const selectedIds = new Set(form.controls.subjectHeadingIds.value);
+    return this.managerData.libraryAuthorities()
+      .filter((authority) => authority.type === 'subject' && !selectedIds.has(authority.id))
+      .filter((authority) => !query || authority.preferredTerm.toLowerCase().includes(query));
+  }
+
+  onLibrarySubjectInput(value: string) {
+    this.librarySubjectSearchTerm.set(value);
+    this.librarySubjectDropdownOpen.set(true);
+  }
+
+  addLibrarySubjectHeading(form: LibraryResourceFormGroup, authority: LibraryAuthorityRecord) {
+    form.controls.subjectHeadingIds.setValue([...form.controls.subjectHeadingIds.value, authority.id]);
+    this.librarySubjectSearchTerm.set('');
+    this.librarySubjectDropdownOpen.set(false);
+  }
+
+  removeLibrarySubjectHeading(form: LibraryResourceFormGroup, authorityId: string) {
+    form.controls.subjectHeadingIds.setValue(form.controls.subjectHeadingIds.value.filter((id) => id !== authorityId));
+  }
+
+  libraryAuthorityLabel(authorityId: string): string {
+    return this.managerData.libraryAuthorities().find((authority) => authority.id === authorityId)?.preferredTerm ?? 'Unknown';
+  }
+
+  // ── Authority Control page ─────────────────────────────────────────────
+  readonly libraryAuthorityTypeFilter = signal<LibraryAuthorityType>('author');
+  readonly filteredLibraryAuthorities = computed(() => this.managerData.libraryAuthorities().filter((authority) => authority.type === this.libraryAuthorityTypeFilter()));
+
+  readonly libraryAuthorityLcQuery = signal('');
+  readonly libraryAuthorityLcSearching = signal(false);
+  readonly libraryAuthorityLcError = signal('');
+  readonly libraryAuthorityLcResults = signal<LibraryAuthorityLookupResult[]>([]);
+
+  async searchLibraryAuthorityLc() {
+    const query = this.libraryAuthorityLcQuery().trim();
+    if (!query) {
+      return;
+    }
+
+    this.libraryAuthorityLcSearching.set(true);
+    this.libraryAuthorityLcError.set('');
+    try {
+      const results = await firstValueFrom(this.managerData.lookupLibraryAuthority(this.libraryAuthorityTypeFilter(), query));
+      this.libraryAuthorityLcResults.set(results);
+      if (!results.length) {
+        this.libraryAuthorityLcError.set('No matches from the Library of Congress for that search.');
+      }
+    } catch {
+      this.libraryAuthorityLcError.set('Could not reach the Library of Congress lookup service — try again shortly.');
+    } finally {
+      this.libraryAuthorityLcSearching.set(false);
+    }
+  }
+
+  async importLibraryAuthorityLcResult(result: LibraryAuthorityLookupResult) {
+    const type = this.libraryAuthorityTypeFilter();
+    try {
+      await firstValueFrom(this.managerData.createLibraryAuthority({
+        type,
+        headingType: type === 'subject' ? 'topical' : null,
+        preferredTerm: result.preferredTerm,
+        variants: result.variants,
+        source: type === 'author' ? 'lcnaf' : 'lcsh',
+        sourceUri: result.sourceUri,
+      }));
+      this.libraryAuthorityLcResults.set(this.libraryAuthorityLcResults().filter((entry) => entry.sourceUri !== result.sourceUri));
+    } catch (error: any) {
+      this.libraryAuthorityLcError.set(error?.error?.message || 'Could not import that heading.');
+    }
+  }
+
+  readonly showAddLibraryAuthorityModal = signal(false);
+  readonly editingLibraryAuthorityId = signal<string | null>(null);
+  readonly libraryAuthorityFormError = signal('');
+  readonly libraryAuthorityVariantsText = signal('');
+  readonly libraryAuthorityForm: LibraryAuthorityFormGroup = new FormGroup<LibraryAuthorityFormControls>({
+    type: new FormControl<LibraryAuthorityType>('author', { nonNullable: true }),
+    headingType: new FormControl<LibraryAuthorityHeadingType>('topical', { nonNullable: true }),
+    preferredTerm: new FormControl('', { nonNullable: true, validators: [Validators.required] }),
+  });
+
+  openAddLibraryAuthorityForm() {
+    this.libraryAuthorityForm.reset({ type: this.libraryAuthorityTypeFilter(), headingType: 'topical', preferredTerm: '' });
+    this.libraryAuthorityVariantsText.set('');
+    this.libraryAuthorityFormError.set('');
+    this.editingLibraryAuthorityId.set(null);
+    this.showAddLibraryAuthorityModal.set(true);
+  }
+
+  openEditLibraryAuthorityForm(authority: LibraryAuthorityRecord) {
+    this.libraryAuthorityForm.reset({
+      type: authority.type,
+      headingType: authority.headingType ?? 'topical',
+      preferredTerm: authority.preferredTerm,
+    });
+    this.libraryAuthorityVariantsText.set(authority.variants.join(', '));
+    this.libraryAuthorityFormError.set('');
+    this.editingLibraryAuthorityId.set(authority.id);
+    this.showAddLibraryAuthorityModal.set(false);
+  }
+
+  cancelLibraryAuthorityForm() {
+    this.showAddLibraryAuthorityModal.set(false);
+    this.editingLibraryAuthorityId.set(null);
+  }
+
+  async saveLibraryAuthority() {
+    if (this.libraryAuthorityForm.invalid) {
+      this.libraryAuthorityForm.markAllAsTouched();
+      return;
+    }
+
+    const value = this.libraryAuthorityForm.getRawValue();
+    const existingAuthority = this.editingLibraryAuthorityId()
+      ? this.managerData.libraryAuthorities().find((authority) => authority.id === this.editingLibraryAuthorityId())
+      : undefined;
+    const input: LibraryAuthorityInput = {
+      type: value.type,
+      headingType: value.type === 'subject' ? value.headingType : null,
+      preferredTerm: value.preferredTerm.trim(),
+      variants: this.libraryAuthorityVariantsText().split(',').map((variant) => variant.trim()).filter(Boolean),
+      source: existingAuthority?.source ?? 'local',
+      sourceUri: existingAuthority?.sourceUri ?? null,
+    };
+
+    this.libraryAuthorityFormError.set('');
+    try {
+      const editingId = this.editingLibraryAuthorityId();
+      if (editingId) {
+        await firstValueFrom(this.managerData.updateLibraryAuthority(editingId, input));
+      } else {
+        await firstValueFrom(this.managerData.createLibraryAuthority(input));
+      }
+      this.cancelLibraryAuthorityForm();
+    } catch (error: any) {
+      this.libraryAuthorityFormError.set(error?.error?.message || 'Could not save this authority record.');
+    }
+  }
+
+  async deleteLibraryAuthority(authority: LibraryAuthorityRecord) {
+    if (!confirm(`Delete the authority record "${authority.preferredTerm}"?`)) {
+      return;
+    }
+    try {
+      await firstValueFrom(this.managerData.deleteLibraryAuthority(authority.id));
+      if (this.editingLibraryAuthorityId() === authority.id) {
+        this.cancelLibraryAuthorityForm();
+      }
+    } catch (error: any) {
+      this.libraryAuthorityFormError.set(error?.error?.message || 'Could not delete this authority record — it may still be linked to a catalog resource.');
+    }
+  }
+
+  // ── Cataloguing page: MARC21 import/export, Dublin Core export ─────────
+  readonly libraryMarcImportMessage = signal('');
+  readonly libraryMarcImportTone = signal<'success' | 'error'>('success');
+  readonly libraryMarcImportIssues = signal<BulkUploadIssue[]>([]);
+
+  // Resolves a MARC-imported term (an author or subject heading) against this company's existing
+  // authority register by exact preferredTerm/variant match (case-insensitive) before falling back
+  // to creating a brand-new local record — the same "find or create" a cataloguer would do by hand,
+  // so importing the same book twice (or two books by the same author) doesn't fork into duplicate
+  // authority records. managerData.libraryAuthorities() is read fresh each call (not cached in a
+  // local variable across the import loop) so a record created earlier in THIS SAME import batch is
+  // already visible to later rows that cite the same term.
+  private async resolveLibraryAuthorityTerm(term: { preferredTerm: string; sourceUri: string | null }, type: LibraryAuthorityType): Promise<string> {
+    const query = term.preferredTerm.trim().toLowerCase();
+    const existing = this.managerData.libraryAuthorities().find((authority) => (
+      authority.type === type
+      && (authority.preferredTerm.toLowerCase() === query || authority.variants.some((variant) => variant.toLowerCase() === query))
+    ));
+    if (existing) {
+      return existing.id;
+    }
+
+    const created = await firstValueFrom(this.managerData.createLibraryAuthority({
+      type,
+      headingType: type === 'subject' ? 'topical' : null,
+      preferredTerm: term.preferredTerm,
+      variants: [],
+      source: term.sourceUri ? (type === 'author' ? 'lcnaf' : 'lcsh') : 'local',
+      sourceUri: term.sourceUri,
+    }));
+    return created.id;
+  }
+
+  async handleLibraryMarcImport(event: Event) {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0] ?? null;
+    if (!file) {
+      return;
+    }
+
+    this.libraryMarcImportIssues.set([]);
+
+    try {
+      const isXml = file.name.toLowerCase().endsWith('.xml') || file.type.includes('xml');
+      const marcRecords = isXml ? parseMarcXml(await file.text()) : parseMarcIso2709(await file.arrayBuffer());
+
+      if (!marcRecords.length) {
+        this.libraryMarcImportTone.set('error');
+        this.libraryMarcImportMessage.set('No MARC records were found in that file.');
+        return;
+      }
+
+      const issues: BulkUploadIssue[] = [];
+      let added = 0;
+
+      for (let i = 0; i < marcRecords.length; i += 1) {
+        const lineNumber = i + 1;
+        try {
+          const row = mapMarcRecordToImportRow(marcRecords[i], {
+            genreOptions: this.libraryGenreOptions,
+            defaultGenre: 'Non-Fiction',
+            defaultBookLocation: 'Johannesburg',
+          });
+
+          const subjectHeadingIds: string[] = [];
+          for (const term of row.subjectTerms) {
+            subjectHeadingIds.push(await this.resolveLibraryAuthorityTerm(term, 'subject'));
+          }
+          const authorAuthorityId = row.authorTerm ? await this.resolveLibraryAuthorityTerm(row.authorTerm, 'author') : null;
+
+          await firstValueFrom(this.managerData.createLibraryResource({ ...row.input, subjectHeadingIds, authorAuthorityId }));
+          added += 1;
+
+          if (row.defaultedFields.length) {
+            issues.push({ lineNumber, message: `"${row.input.title}" — ${row.defaultedFields.join(', ')} could not be read from MARC and ${row.defaultedFields.length > 1 ? 'were' : 'was'} defaulted.` });
+          }
+        } catch (error: any) {
+          issues.push({ lineNumber, message: error?.error?.message || error?.message || 'Could not import this record.' });
+        }
+      }
+
+      this.libraryMarcImportIssues.set(issues);
+      this.libraryMarcImportTone.set(added ? 'success' : 'error');
+      this.libraryMarcImportMessage.set(`MARC21 import complete. ${added} of ${marcRecords.length} record(s) added.`);
+    } catch (error) {
+      this.libraryMarcImportTone.set('error');
+      this.libraryMarcImportMessage.set(error instanceof Error ? error.message : 'MARC21 import failed — check that the file is a valid .mrc or MARCXML file.');
+    } finally {
+      if (input) {
+        input.value = '';
+      }
+    }
+  }
+
+  exportLibraryCatalogAsMarcXml() {
+    const authoritiesById = new Map(this.managerData.libraryAuthorities().map((authority) => [authority.id, authority]));
+    const marcRecords = this.managerData.libraryResources().map((resource) => buildMarcRecordForResource(resource, authoritiesById));
+    const xml = serializeMarcRecordsToXml(marcRecords);
+    this.triggerDownload(new Blob([xml], { type: 'application/marcxml+xml;charset=utf-8;' }), 'LMS-Library-Catalog-MARC21.xml');
+  }
+
+  exportLibraryCatalogAsDublinCoreXml() {
+    const authoritiesById = new Map(this.managerData.libraryAuthorities().map((authority) => [authority.id, authority]));
+    const xml = buildDublinCoreXmlForResources(this.managerData.libraryResources(), authoritiesById);
+    this.triggerDownload(new Blob([xml], { type: 'application/xml;charset=utf-8;' }), 'LMS-Library-Catalog-DublinCore.xml');
+  }
 
   private createLibraryItemCopyForm(): LibraryItemCopyFormGroup {
     return new FormGroup<LibraryItemCopyFormControls>({

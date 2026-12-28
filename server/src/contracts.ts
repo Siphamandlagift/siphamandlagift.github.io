@@ -724,10 +724,57 @@ export type LibraryResourceRecord = {
   // meaningful for type === 'book'; the UI doesn't offer this for electronic resources/research
   // material, which have no copies to lend in the first place.
   shareableForInterlibraryLoan: boolean;
+  // RDA's three "3M" elements (content/media/carrier type) — free text rather than a server-side
+  // enum since the fixed RDA term lists the client offers (see RDA_CONTENT_TYPES etc. in
+  // library-cataloguing.util.ts) can grow without a server deploy; all optional/blank, same as
+  // isbn/publisher/edition above — a research paper or internal resource may have none of these.
+  contentType: string;
+  mediaType: string;
+  carrierType: string;
+  // Authority control: subjectHeadingIds links to LibraryAuthorityRecord entries of type
+  // 'subject' below (e.g. an imported Library of Congress Subject Heading, or a locally-coined
+  // one) rather than storing the heading text directly on the resource — renaming/merging an
+  // authority record this way updates every resource that cites it instead of leaving stale,
+  // inconsistent text copies scattered across the catalog, which is the actual point of
+  // "authority control" in library cataloguing. authorAuthorityId is the equivalent optional link
+  // for the author field above; author itself stays a free-text display string either way (not
+  // every item is worth the cataloguing effort of a full authority record), this just lets one be
+  // attached when it is. Both default empty/null — entirely optional, same as genre/classification.
+  subjectHeadingIds: string[];
+  authorAuthorityId: string | null;
   createdOn: string;
 };
 
 export type LibraryResourceInput = Omit<LibraryResourceRecord, 'id' | 'createdOn'>;
+
+// Authority control for the library catalog: a small, locally-owned register of "preferred
+// headings" for authors and subjects, each with its recognised variant/alternate forms — the
+// actual mechanism behind "authority control" in cataloguing (one canonical record every
+// resource links to, rather than free-text names/subjects that drift into near-duplicates like
+// "Mandela, Nelson" vs "Nelson Mandela" vs "N. Mandela" across different catalogue entries).
+// source/sourceUri record where a heading came from: 'local' for one an admin coined themselves,
+// or 'lcsh'/'lcnaf' when it was imported from the real Library of Congress Linked Data Service
+// (id.loc.gov) — sourceUri is that heading's permanent LC URI in that case, null for a local one.
+// headingType only applies to type === 'subject', mirroring LCSH's own distinction between a
+// topical heading, a named entity used as a subject, a geographic heading, and a genre/form
+// heading — left blank for an author record (always a personal/corporate name) or a local subject
+// an admin didn't bother to classify.
+export type LibraryAuthorityType = 'author' | 'subject';
+export type LibraryAuthorityHeadingType = 'topical' | 'name' | 'geographic' | 'genreForm';
+export type LibraryAuthoritySource = 'local' | 'lcsh' | 'lcnaf';
+
+export type LibraryAuthorityRecord = {
+  id: string;
+  type: LibraryAuthorityType;
+  headingType: LibraryAuthorityHeadingType | null;
+  preferredTerm: string;
+  variants: string[];
+  source: LibraryAuthoritySource;
+  sourceUri: string | null;
+  createdOn: string;
+};
+
+export type LibraryAuthorityInput = Omit<LibraryAuthorityRecord, 'id' | 'createdOn'>;
 
 // Digital repository: digitised material (scanned books, archives, PDFs, ...) actually stored in
 // Firebase Storage and referenced here — unlike LibraryResourceRecord.link above, which only ever
@@ -1522,6 +1569,7 @@ export type LmsDataStore = {
   libraryAnnouncements: LibraryAnnouncementRecord[];
   libraryCalendarEvents: LibraryCalendarEventRecord[];
   libraryHelpTickets: LibraryHelpTicketRecord[];
+  libraryAuthorities: LibraryAuthorityRecord[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
   // manager has ever opened (including the current one) is recorded in kpiYearsOpened so a year
@@ -1641,6 +1689,9 @@ export type LmsBootstrapResponse = {
   libraryItemCopies: LibraryItemCopyRecord[];
   libraryStockTakes: LibraryStockTakeRecord[];
   libraryStockTakeEntries: LibraryStockTakeEntryRecord[];
+  // Authority control register (author/subject headings) — flat, ownerless, both roles see it
+  // all, same reasoning as librarySuppliers above.
+  libraryAuthorities: LibraryAuthorityRecord[];
 };
 
 export type StudentSnapshotResponse = {

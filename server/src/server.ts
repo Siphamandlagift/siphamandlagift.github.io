@@ -1230,6 +1230,13 @@ const libraryResourceInputSchema = z.object({
   classification: z.string().optional(),
   barcode: z.string().optional(),
   shareableForInterlibraryLoan: z.boolean().optional(),
+  // RDA 3M elements + authority-control links — all optional at the schema level, same
+  // "trim/default in the repository" convention as the other cataloguing fields above.
+  contentType: z.string().optional(),
+  mediaType: z.string().optional(),
+  carrierType: z.string().optional(),
+  subjectHeadingIds: z.array(z.string()).optional(),
+  authorAuthorityId: z.string().nullable().optional(),
 }).transform((input) => ({
   ...input,
   totalCopies: input.totalCopies ?? null,
@@ -1243,6 +1250,28 @@ const libraryResourceInputSchema = z.object({
   classification: input.classification ?? '',
   barcode: input.barcode ?? '',
   shareableForInterlibraryLoan: input.shareableForInterlibraryLoan ?? false,
+  contentType: input.contentType ?? '',
+  mediaType: input.mediaType ?? '',
+  carrierType: input.carrierType ?? '',
+  subjectHeadingIds: input.subjectHeadingIds ?? [],
+  authorAuthorityId: input.authorAuthorityId ?? null,
+}));
+
+// Authority control — mirrors librarySupplierInputSchema's own reasoning (reused for both create
+// and update). variants/sourceUri are collapsed to an empty array / explicit null the same way
+// librarySupplierInputSchema and libraryResourceInputSchema collapse their own optional fields.
+const libraryAuthorityInputSchema = z.object({
+  type: z.enum(['author', 'subject']),
+  headingType: z.enum(['topical', 'name', 'geographic', 'genreForm']).nullable().optional(),
+  preferredTerm: z.string().min(1),
+  variants: z.array(z.string()).optional(),
+  source: z.enum(['local', 'lcsh', 'lcnaf']),
+  sourceUri: z.string().nullable().optional(),
+}).transform((input) => ({
+  ...input,
+  headingType: input.headingType ?? null,
+  variants: input.variants ?? [],
+  sourceUri: input.sourceUri ?? null,
 }));
 
 const libraryCheckoutInputSchema = z.object({
@@ -4876,6 +4905,106 @@ app.delete('/api/library/suppliers/:supplierId', requireAdministrator, requireLi
       return;
     }
     response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Authority control — same CRUD shape as Suppliers above.
+app.post('/api/library/authorities', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryAuthorityInputSchema.parse(request.body);
+    const authority = await repository.createLibraryAuthority(body);
+    if (!authority) {
+      response.status(400).json({ message: 'A preferred term is required.' });
+      return;
+    }
+    response.status(201).json(authority);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/library/authorities/:authorityId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const body = libraryAuthorityInputSchema.parse(request.body);
+    const authority = await repository.updateLibraryAuthority(request.params['authorityId'] as string, body);
+    if (!authority) {
+      response.status(404).json({ message: 'Authority record not found.' });
+      return;
+    }
+    response.json(authority);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/library/authorities/:authorityId', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const repository = request.repository!;
+    const result = await repository.deleteLibraryAuthority(request.params['authorityId'] as string);
+    if (result.status === 'not-found') {
+      response.status(404).json({ message: 'Authority record not found.' });
+      return;
+    }
+    if (result.status === 'in-use') {
+      response.status(409).json({ message: 'This authority record is linked to one or more catalog resources — unlink those first.' });
+      return;
+    }
+    response.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Live authority lookup against the real Library of Congress Linked Data Service (id.loc.gov) —
+// a free, public, unauthenticated JSON API LC itself provides exactly for this ("suggest2"). This
+// is what makes the cataloguing feature's LCSH/LCNAF support real rather than a locally bundled
+// (and immediately stale) copy of the vocabulary: every lookup reflects LC's actual current
+// authority file. Proxied server-side rather than called directly from the browser so this app
+// controls the request/timeout/error handling in one place regardless of the admin's own
+// network/CORS situation. type 'subject' searches LCSH (authorities/subjects); 'author' searches
+// LCNAF (authorities/names) — the two LC maintains that this app's own authority types map onto.
+app.get('/api/library/authorities/lookup', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+  try {
+    const type = request.query['type'];
+    const q = request.query['q'];
+    if ((type !== 'author' && type !== 'subject') || typeof q !== 'string' || !q.trim()) {
+      response.status(400).json({ message: 'A lookup needs type=author|subject and a non-empty q.' });
+      return;
+    }
+
+    const vocabulary = type === 'author' ? 'names' : 'subjects';
+    const lcUrl = `https://id.loc.gov/authorities/${vocabulary}/suggest2/?q=${encodeURIComponent(q.trim())}&count=15`;
+
+    let lcResponse: Response;
+    try {
+      lcResponse = await fetch(lcUrl, { signal: AbortSignal.timeout(8000) });
+    } catch {
+      response.status(502).json({ message: 'Could not reach the Library of Congress lookup service — try again shortly.' });
+      return;
+    }
+
+    if (!lcResponse.ok) {
+      response.status(502).json({ message: 'The Library of Congress lookup service returned an error.' });
+      return;
+    }
+
+    const payload = await lcResponse.json() as { hits?: Array<Record<string, unknown>> };
+    const results = (payload.hits ?? [])
+      .map((hit) => {
+        const preferredTerm = typeof hit['aLabel'] === 'string' && hit['aLabel']
+          ? hit['aLabel'] as string
+          : (typeof hit['label'] === 'string' ? hit['label'] as string : '');
+        const sourceUri = typeof hit['uri'] === 'string' ? hit['uri'] as string : '';
+        const variant = typeof hit['vLabel'] === 'string' && hit['vLabel'] ? [hit['vLabel'] as string] : [];
+        return { preferredTerm, sourceUri, variants: variant };
+      })
+      .filter((result) => result.preferredTerm && result.sourceUri);
+
+    response.json({ results });
   } catch (error) {
     next(error);
   }

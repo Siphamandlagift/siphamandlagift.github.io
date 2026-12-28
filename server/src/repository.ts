@@ -88,6 +88,8 @@ import {
   LibraryHoldRecord,
   LibrarySupplierInput,
   LibrarySupplierRecord,
+  LibraryAuthorityInput,
+  LibraryAuthorityRecord,
   LibraryBudgetInput,
   LibraryBudgetRecord,
   LibraryOrderInput,
@@ -167,6 +169,7 @@ export const firestoreCollectionNames = [
   'libraryAnnouncements',
   'libraryCalendarEvents',
   'libraryHelpTickets',
+  'libraryAuthorities',
 ] as const satisfies readonly FirestoreCollectionName[];
 
 type FirestoreCollectionName = Exclude<keyof LmsDataStore, 'branding' | 'updatedAt' | 'currentKpiYear' | 'kpiYearsOpened' | 'currentIdpYear' | 'idpYearsOpened' | 'hrIntegration'>;
@@ -1497,6 +1500,7 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryAnnouncements: data.libraryAnnouncements ?? defaults.libraryAnnouncements,
     libraryCalendarEvents: data.libraryCalendarEvents ?? defaults.libraryCalendarEvents,
     libraryHelpTickets: data.libraryHelpTickets ?? defaults.libraryHelpTickets,
+    libraryAuthorities: data.libraryAuthorities ?? defaults.libraryAuthorities,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
     kpiYearsOpened,
@@ -1765,6 +1769,7 @@ export class LmsRepository {
         libraryItemCopies: data.libraryItemCopies,
         libraryStockTakes: data.libraryStockTakes,
         libraryStockTakeEntries: data.libraryStockTakeEntries,
+        libraryAuthorities: data.libraryAuthorities,
       };
     }
 
@@ -4627,6 +4632,20 @@ export class LmsRepository {
     return { totalCopies: null, link, location: '' };
   }
 
+  // Authority-control links (subjectHeadingIds/authorAuthorityId) are only ever stored as IDs
+  // that actually resolve to a record of the right type in this company's own authority register
+  // — silently dropping anything else (rather than rejecting the write) so a stale/renamed-away
+  // id left over from a since-merged or deleted authority record just quietly stops applying
+  // instead of blocking the whole save.
+  private normalizeLibraryAuthorityLinks(data: LmsDataStore, input: LibraryResourceInput) {
+    const subjectIds = new Set(data.libraryAuthorities.filter((authority) => authority.type === 'subject').map((authority) => authority.id));
+    const authorIds = new Set(data.libraryAuthorities.filter((authority) => authority.type === 'author').map((authority) => authority.id));
+    return {
+      subjectHeadingIds: Array.from(new Set((input.subjectHeadingIds ?? []).filter((id) => subjectIds.has(id)))),
+      authorAuthorityId: input.authorAuthorityId && authorIds.has(input.authorAuthorityId) ? input.authorAuthorityId : null,
+    };
+  }
+
   // A non-empty barcode has to be unique across this company's catalog — the whole point of
   // "scan to find an item" (see library-barcode-scanner.component.ts) breaks if two records
   // share one. An empty barcode (no scanner tag assigned) is never treated as a conflict.
@@ -4653,6 +4672,7 @@ export class LmsRepository {
       return { status: 'barcode-taken' };
     }
 
+    const authorityLinks = this.normalizeLibraryAuthorityLinks(data, input);
     const resource: LibraryResourceRecord = {
       id: `library-resource-${Date.now()}`,
       type: input.type,
@@ -4669,6 +4689,10 @@ export class LmsRepository {
       barcode,
       // Only a 'book' can ever be shared for interlibrary loan — see this field's own comment.
       shareableForInterlibraryLoan: input.type === 'book' && input.shareableForInterlibraryLoan === true,
+      contentType: input.contentType.trim(),
+      mediaType: input.mediaType.trim(),
+      carrierType: input.carrierType.trim(),
+      ...authorityLinks,
       createdOn: this.formatDisplayDate(new Date()),
     };
 
@@ -4725,6 +4749,10 @@ export class LmsRepository {
       classification: input.classification.trim(),
       barcode,
       shareableForInterlibraryLoan: input.type === 'book' && input.shareableForInterlibraryLoan === true,
+      contentType: input.contentType.trim(),
+      mediaType: input.mediaType.trim(),
+      carrierType: input.carrierType.trim(),
+      ...this.normalizeLibraryAuthorityLinks(data, input),
     };
 
     data.libraryResources[resourceIndex] = updatedResource;
@@ -5028,6 +5056,77 @@ export class LmsRepository {
     }
 
     data.librarySuppliers = data.librarySuppliers.filter((supplier) => supplier.id !== supplierId);
+    await this.write(data);
+    return { status: 'deleted' };
+  }
+
+  // Authority control register — same flat/ownerless shape as Acquisitions above. variants are
+  // de-duplicated and never include the preferred term itself (nothing for a "see from" reference
+  // to add once it already *is* the heading). headingType is only meaningful for a 'subject'
+  // record (see LibraryAuthorityRecord's own comment) — collapsed to null for an 'author' record
+  // regardless of what the caller sent, so the two can never disagree.
+  async createLibraryAuthority(input: LibraryAuthorityInput) {
+    const preferredTerm = input.preferredTerm.trim();
+    if (!preferredTerm) {
+      return null;
+    }
+
+    const data = await this.read();
+    const variants = Array.from(new Set(input.variants.map((variant) => variant.trim()).filter((variant) => variant && variant !== preferredTerm)));
+    const authority: LibraryAuthorityRecord = {
+      id: `library-authority-${Date.now()}`,
+      type: input.type,
+      headingType: input.type === 'subject' ? input.headingType : null,
+      preferredTerm,
+      variants,
+      source: input.source,
+      sourceUri: input.sourceUri ? input.sourceUri.trim() || null : null,
+      createdOn: this.formatDisplayDate(new Date()),
+    };
+
+    data.libraryAuthorities.push(authority);
+    await this.write(data);
+    return authority;
+  }
+
+  async updateLibraryAuthority(authorityId: string, input: LibraryAuthorityInput) {
+    const preferredTerm = input.preferredTerm.trim();
+    if (!preferredTerm) {
+      return null;
+    }
+
+    const data = await this.read();
+    const authorityIndex = data.libraryAuthorities.findIndex((authority) => authority.id === authorityId);
+    if (authorityIndex === -1) {
+      return null;
+    }
+
+    const variants = Array.from(new Set(input.variants.map((variant) => variant.trim()).filter((variant) => variant && variant !== preferredTerm)));
+    const updatedAuthority: LibraryAuthorityRecord = {
+      ...data.libraryAuthorities[authorityIndex],
+      type: input.type,
+      headingType: input.type === 'subject' ? input.headingType : null,
+      preferredTerm,
+      variants,
+      source: input.source,
+      sourceUri: input.sourceUri ? input.sourceUri.trim() || null : null,
+    };
+
+    data.libraryAuthorities[authorityIndex] = updatedAuthority;
+    await this.write(data);
+    return updatedAuthority;
+  }
+
+  async deleteLibraryAuthority(authorityId: string): Promise<{ status: 'deleted' | 'not-found' | 'in-use' }> {
+    const data = await this.read();
+    if (!data.libraryAuthorities.some((authority) => authority.id === authorityId)) {
+      return { status: 'not-found' };
+    }
+    if (data.libraryResources.some((resource) => resource.authorAuthorityId === authorityId || resource.subjectHeadingIds.includes(authorityId))) {
+      return { status: 'in-use' };
+    }
+
+    data.libraryAuthorities = data.libraryAuthorities.filter((authority) => authority.id !== authorityId);
     await this.write(data);
     return { status: 'deleted' };
   }
@@ -6047,6 +6146,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryAnnouncements,
       libraryCalendarEvents,
       libraryHelpTickets,
+      libraryAuthorities,
     ] = await Promise.all([
       this.storeDocument.get(),
       this.readCollection('offerings'),
@@ -6082,6 +6182,7 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryAnnouncements'),
       this.readCollection('libraryCalendarEvents'),
       this.readCollection('libraryHelpTickets'),
+      this.readCollection('libraryAuthorities'),
     ]);
 
     const hasStoredCollections = [
@@ -6118,6 +6219,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryAnnouncements,
       libraryCalendarEvents,
       libraryHelpTickets,
+      libraryAuthorities,
     ].some((records) => records.length > 0);
 
     if (!storeSnapshot.exists && !hasStoredCollections) {
@@ -6166,6 +6268,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryAnnouncements,
       libraryCalendarEvents,
       libraryHelpTickets,
+      libraryAuthorities,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
       kpiYearsOpened: storeData?.kpiYearsOpened ?? defaults.kpiYearsOpened,
