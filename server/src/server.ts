@@ -1420,6 +1420,11 @@ const libraryDigitalRepositoryItemInputSchema = z.object({
 const libraryAnnouncementInputSchema = z.object({
   title: z.string().min(1),
   message: z.string().min(1),
+  linkUrl: z.string(),
+  attachmentFileName: z.string(),
+  attachmentFileUrl: z.string(),
+  attachmentFilePath: z.string(),
+  attachmentFileType: z.string(),
 });
 
 const libraryCalendarEventInputSchema = z.object({

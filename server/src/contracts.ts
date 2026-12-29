@@ -796,10 +796,19 @@ export type LibraryDigitalRepositoryItemInput = Omit<LibraryDigitalRepositoryIte
 // short note (e.g. "Library closed for stock take on the 14th") and every student sees it on their
 // Dashboard until the admin deletes it. No read/unread or expiry state, same "admin adds it, admin
 // removes it when it's no longer relevant" convention as libraryResources/libraryDigitalRepositoryItems.
+// linkUrl and the attachment* fields are both optional (empty string when unused) and independent of
+// each other — a notice can carry neither, either, or both. The attachment reuses the same chunked
+// upload flow as LibraryDigitalRepositoryItemRecord above rather than its own repository entry, since
+// it's just one file tied to one notice, not something meant to be browsed as its own catalog.
 export type LibraryAnnouncementRecord = {
   id: string;
   title: string;
   message: string;
+  linkUrl: string;
+  attachmentFileName: string;
+  attachmentFileUrl: string;
+  attachmentFilePath: string;
+  attachmentFileType: string;
   createdOn: string;
 };
 

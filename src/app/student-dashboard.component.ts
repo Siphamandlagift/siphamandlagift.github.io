@@ -103,6 +103,10 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
           <div class="library-notice-copy">
             <div class="library-notice-title">{{ notice.title }}</div>
             <p class="library-notice-message">{{ notice.message }}</p>
+            <div class="library-notice-links" *ngIf="notice.linkUrl || notice.attachmentFileUrl">
+              <a *ngIf="notice.linkUrl" [href]="notice.linkUrl" target="_blank" rel="noopener noreferrer">Open link</a>
+              <a *ngIf="notice.attachmentFileUrl" [href]="notice.attachmentFileUrl" target="_blank" rel="noopener noreferrer">{{ notice.attachmentFileName }}</a>
+            </div>
           </div>
         </article>
       </section>
@@ -482,6 +486,20 @@ export function relativeTimeLabel(createdAt?: string, fallback = 'Recently'): st
       color: #3f3f6b;
       font-size: 0.88rem;
       line-height: 1.4;
+    }
+
+    .library-notice-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.3rem;
+    }
+
+    .library-notice-links a {
+      color: #4338ca;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-decoration: underline;
     }
 
     .stat-card {

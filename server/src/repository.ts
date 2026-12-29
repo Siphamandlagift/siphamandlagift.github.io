@@ -6536,6 +6536,11 @@ export class LmsRepository {
       id: `library-announcement-${Date.now()}`,
       title,
       message,
+      linkUrl: input.linkUrl.trim(),
+      attachmentFileName: input.attachmentFileName.trim(),
+      attachmentFileUrl: input.attachmentFileUrl.trim(),
+      attachmentFilePath: input.attachmentFilePath.trim(),
+      attachmentFileType: input.attachmentFileType.trim(),
       createdOn: this.formatDisplayDate(new Date()),
     };
 
@@ -6557,7 +6562,16 @@ export class LmsRepository {
       return null;
     }
 
-    const updated: LibraryAnnouncementRecord = { ...data.libraryAnnouncements[index], title, message };
+    const updated: LibraryAnnouncementRecord = {
+      ...data.libraryAnnouncements[index],
+      title,
+      message,
+      linkUrl: input.linkUrl.trim(),
+      attachmentFileName: input.attachmentFileName.trim(),
+      attachmentFileUrl: input.attachmentFileUrl.trim(),
+      attachmentFilePath: input.attachmentFilePath.trim(),
+      attachmentFileType: input.attachmentFileType.trim(),
+    };
     data.libraryAnnouncements[index] = updated;
     await this.write(data);
     return updated;

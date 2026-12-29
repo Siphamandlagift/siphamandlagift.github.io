@@ -8375,10 +8375,30 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       Message
                       <textarea rows="2" [formControl]="libraryAnnouncementMessageControl" placeholder="Tell students what they need to know"></textarea>
                     </label>
+                    <label>
+                      Link (optional)
+                      <input type="url" [formControl]="libraryAnnouncementLinkUrlControl" placeholder="https://…" />
+                    </label>
+                    <div>
+                      <span class="admin-field-group-label">Attachment (optional)</span>
+                      <label class="admin-upload-btn">
+                        <span>{{ libraryAnnouncementAttachment() ? 'Replace file' : 'Choose file' }}</span>
+                        <input type="file" (change)="handleLibraryAnnouncementFileSelected($event)" />
+                      </label>
+                      @if (libraryAnnouncementUploadProgress() !== null) {
+                        <p class="admin-field-hint">Uploading… {{ libraryAnnouncementUploadProgress() }}%</p>
+                      }
+                      @if (libraryAnnouncementAttachment(); as attachment) {
+                        <p class="admin-field-hint">
+                          Attached: {{ attachment.fileName }}
+                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="libraryAnnouncementAttachment.set(null)">Remove</button>
+                        </p>
+                      }
+                    </div>
                     @if (libraryAnnouncementError(); as message) {
                       <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
                     }
-                    <button type="button" class="admin-primary-btn" [disabled]="libraryAnnouncementSaving()" (click)="postLibraryAnnouncement()">Post notice</button>
+                    <button type="button" class="admin-primary-btn" [disabled]="libraryAnnouncementSaving() || libraryAnnouncementUploading()" (click)="postLibraryAnnouncement()">Post notice</button>
                   </div>
 
                   <div class="admin-notice-list">
@@ -8387,6 +8407,12 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                         <div class="admin-notice-copy">
                           <strong>{{ notice.title }}</strong>
                           <p>{{ notice.message }}</p>
+                          @if (notice.linkUrl) {
+                            <a [href]="notice.linkUrl" target="_blank" rel="noopener noreferrer" class="admin-inline-btn">Open link</a>
+                          }
+                          @if (notice.attachmentFileUrl) {
+                            <a [href]="notice.attachmentFileUrl" target="_blank" rel="noopener noreferrer" class="admin-inline-btn">{{ notice.attachmentFileName }}</a>
+                          }
                         </div>
                         <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryAnnouncement(notice)">Delete</button>
                       </div>
@@ -27038,8 +27064,49 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // catalog/digital-repository lists use.
   readonly libraryAnnouncementTitleControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly libraryAnnouncementMessageControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly libraryAnnouncementLinkUrlControl = new FormControl('', { nonNullable: true });
+  // A plain signal rather than a form control — a file picked here isn't typed/validated the way
+  // the other fields are, it's just relayed through the same uploadFileChunked flow the Digital
+  // Repository form uses (see handleDigitalRepositoryItemFileSelected above).
+  readonly libraryAnnouncementAttachment = signal<{ fileName: string; fileUrl: string; filePath: string; fileType: string } | null>(null);
+  readonly libraryAnnouncementUploading = signal(false);
+  readonly libraryAnnouncementUploadProgress = signal<number | null>(null);
   readonly libraryAnnouncementSaving = signal(false);
   readonly libraryAnnouncementError = signal<string | null>(null);
+
+  handleLibraryAnnouncementFileSelected(event: Event) {
+    const input = event.target as HTMLInputElement | null;
+    const file = input?.files?.[0] ?? null;
+    if (!file) {
+      return;
+    }
+
+    this.libraryAnnouncementError.set(null);
+    this.libraryAnnouncementUploading.set(true);
+    this.libraryAnnouncementUploadProgress.set(0);
+
+    this.backend.uploadFileChunked(file, 'library-announcements').subscribe({
+      next: (uploadEvent) => {
+        if (uploadEvent.type === 'progress') {
+          this.libraryAnnouncementUploadProgress.set(uploadEvent.percent);
+          return;
+        }
+
+        this.libraryAnnouncementAttachment.set({ fileName: file.name, fileUrl: uploadEvent.url, filePath: uploadEvent.path, fileType: file.type });
+        this.libraryAnnouncementUploading.set(false);
+        this.libraryAnnouncementUploadProgress.set(null);
+      },
+      error: () => {
+        this.libraryAnnouncementUploading.set(false);
+        this.libraryAnnouncementUploadProgress.set(null);
+        this.libraryAnnouncementError.set(`Failed to upload "${file.name}". Please check your connection and try again.`);
+      },
+    });
+
+    if (input) {
+      input.value = '';
+    }
+  }
 
   async postLibraryAnnouncement() {
     const title = this.libraryAnnouncementTitleControl.value.trim();
@@ -27050,10 +27117,21 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
     this.libraryAnnouncementSaving.set(true);
     this.libraryAnnouncementError.set(null);
+    const attachment = this.libraryAnnouncementAttachment();
     try {
-      await firstValueFrom(this.managerData.createLibraryAnnouncement({ title, message }));
+      await firstValueFrom(this.managerData.createLibraryAnnouncement({
+        title,
+        message,
+        linkUrl: this.libraryAnnouncementLinkUrlControl.value.trim(),
+        attachmentFileName: attachment?.fileName ?? '',
+        attachmentFileUrl: attachment?.fileUrl ?? '',
+        attachmentFilePath: attachment?.filePath ?? '',
+        attachmentFileType: attachment?.fileType ?? '',
+      }));
       this.libraryAnnouncementTitleControl.setValue('');
       this.libraryAnnouncementMessageControl.setValue('');
+      this.libraryAnnouncementLinkUrlControl.setValue('');
+      this.libraryAnnouncementAttachment.set(null);
     } catch (error: any) {
       this.libraryAnnouncementError.set(error?.error?.message || 'Could not post this notice. Please check your connection and try again.');
     } finally {

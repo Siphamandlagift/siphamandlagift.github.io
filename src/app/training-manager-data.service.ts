@@ -882,6 +882,11 @@ export type LibraryAnnouncementRecord = {
   id: string;
   title: string;
   message: string;
+  linkUrl: string;
+  attachmentFileName: string;
+  attachmentFileUrl: string;
+  attachmentFilePath: string;
+  attachmentFileType: string;
   createdOn: string;
 };
 
