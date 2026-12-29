@@ -7684,7 +7684,13 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                       </div>
                     </article>
                   } @empty {
-                    <div class="admin-empty-state">Search for a title or author to find books other libraries on SkillsConnect are offering for interlibrary loan.</div>
+                    <div class="admin-empty-state">
+                      @if (hasSearchedInterlibrary()) {
+                        No other libraries on SkillsConnect currently have a matching book marked for interlibrary loan.
+                      } @else {
+                        Search for a title or author to find books other libraries on SkillsConnect are offering for interlibrary loan.
+                      }
+                    </div>
                   }
                   </div>
                 </div>
@@ -23015,6 +23021,10 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly interlibrarySearchResults = signal<InterlibraryNetworkSearchResult[]>([]);
   readonly searchingInterlibrary = signal(false);
   readonly interlibrarySearchError = signal('');
+  // Distinguishes "haven't searched yet" from "searched and found nothing" in the empty state —
+  // without this, a genuine zero-result search (e.g. no other company has a matching shareable
+  // book) looks identical to the untouched initial screen, which reads as the search being broken.
+  readonly hasSearchedInterlibrary = signal(false);
   readonly interlibraryRequestStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly requestingInterlibraryLoanFor = signal<string | null>(null);
   // Typing here behaves like the Checkout/Returns search box (filters as you type, no Enter or
@@ -25897,6 +25907,7 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
         return;
       }
       this.interlibrarySearchResults.set(results);
+      this.hasSearchedInterlibrary.set(true);
     } catch (error: any) {
       if (requestId !== this.interlibrarySearchRequestId) {
         return;
