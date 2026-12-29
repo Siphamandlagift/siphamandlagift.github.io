@@ -23017,6 +23017,13 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly interlibrarySearchError = signal('');
   readonly interlibraryRequestStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
   readonly requestingInterlibraryLoanFor = signal<string | null>(null);
+  // Typing here behaves like the Checkout/Returns search box (filters as you type, no Enter or
+  // button needed) even though — unlike that one — every keystroke is a real cross-company network
+  // read, not a filter over already-loaded data (see searchInterlibraryNetwork's own comment on why
+  // that read isn't free). Debounced so a fast typist doesn't fire one request per keystroke, and
+  // guarded by a request id so a slow, now-stale response can never overwrite a fresher one.
+  private interlibrarySearchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private interlibrarySearchRequestId = 0;
 
   readonly myInterlibraryLoanRequests = computed(() => this.managerData.interlibraryLoanRequests().filter((request) => request.callerRole === 'borrower'));
   readonly incomingInterlibraryLoanRequests = computed(() => this.managerData.interlibraryLoanRequests().filter((request) => request.callerRole === 'lender'));
@@ -23191,6 +23198,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
     if (this.assignWizardToastTimer) {
       clearTimeout(this.assignWizardToastTimer);
+    }
+    if (this.interlibrarySearchDebounceTimer) {
+      clearTimeout(this.interlibrarySearchDebounceTimer);
     }
     this.reportSnapshotRefreshSub.unsubscribe();
   }
@@ -25866,18 +25876,36 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   onInterlibrarySearchInput(event: Event) {
     this.interlibrarySearchQuery.set((event.target as HTMLInputElement).value);
+    if (this.interlibrarySearchDebounceTimer) {
+      clearTimeout(this.interlibrarySearchDebounceTimer);
+    }
+    this.interlibrarySearchDebounceTimer = setTimeout(() => this.submitInterlibrarySearch(), 400);
   }
 
   async submitInterlibrarySearch() {
+    if (this.interlibrarySearchDebounceTimer) {
+      clearTimeout(this.interlibrarySearchDebounceTimer);
+      this.interlibrarySearchDebounceTimer = null;
+    }
+
+    const requestId = ++this.interlibrarySearchRequestId;
     this.searchingInterlibrary.set(true);
     this.interlibrarySearchError.set('');
     try {
       const results = await firstValueFrom(this.managerData.searchInterlibraryNetwork(this.interlibrarySearchQuery()));
+      if (requestId !== this.interlibrarySearchRequestId) {
+        return;
+      }
       this.interlibrarySearchResults.set(results);
     } catch (error: any) {
+      if (requestId !== this.interlibrarySearchRequestId) {
+        return;
+      }
       this.interlibrarySearchError.set(error?.error?.message || 'Could not search the interlibrary network. Please check your connection and try again.');
     } finally {
-      this.searchingInterlibrary.set(false);
+      if (requestId === this.interlibrarySearchRequestId) {
+        this.searchingInterlibrary.set(false);
+      }
     }
   }
 
