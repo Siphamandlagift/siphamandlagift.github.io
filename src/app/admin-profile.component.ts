@@ -7231,6 +7231,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
               @if (librarySubPanel() === 'checkout') {
               <section class="admin-section-card">
+                <div class="admin-chip-row">
+                  <button type="button" class="admin-inline-btn" [class.active]="checkoutTab() === 'checkout'" (click)="checkoutTab.set('checkout')">Checkout</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="checkoutTab() === 'checked-out'" (click)="checkoutTab.set('checked-out')">Checked Out &amp; Returns</button>
+                </div>
+              </section>
+
+              @if (checkoutTab() === 'checkout') {
+              <section class="admin-section-card">
                 <div class="section-heading-block">
                   <p class="eyebrow">Checkout a book</p>
                 </div>
@@ -7314,7 +7322,9 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
 
+              @if (checkoutTab() === 'checked-out') {
               <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Checked out</p>
@@ -7378,6 +7388,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
               }
 
               @if (librarySubPanel() === 'holds') {
@@ -23066,6 +23077,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   // Branches bundles the branch registry with the unrelated pending-transfers list — same split.
   readonly branchesTab = signal<'branches' | 'transfers'>('branches');
+
+  // Checkout bundles the new-checkout form with the checked-out/returns list below it — same split.
+  readonly checkoutTab = signal<'checkout' | 'checked-out'>('checkout');
 
   // Newest first — the server returns bootstrap's array in plain insertion order.
   readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
