@@ -7604,6 +7604,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   <p class="eyebrow">Branch Loans</p>
                 </div>
 
+                <div class="admin-chip-row">
+                  <button type="button" class="admin-inline-btn" [class.active]="branchLoanTab() === 'search'" (click)="branchLoanTab.set('search')">Find a Book</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="branchLoanTab() === 'requests'" (click)="branchLoanTab.set('requests')">Requests</button>
+                </div>
+              </section>
+
+              @if (branchLoanTab() === 'search') {
+              <section class="admin-section-card">
                 <label class="admin-edit-form-span-2">
                   Borrowing branch
                   <select [formControl]="branchLoanBorrowingBranchIdControl" (change)="onBranchLoanBorrowingBranchChange()">
@@ -7704,7 +7712,9 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
 
+              @if (branchLoanTab() === 'requests') {
               <section class="admin-section-card">
                 <div class="section-heading-block">
                   <p class="eyebrow">Branch Loan Requests</p>
@@ -7766,6 +7776,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
               }
 
               @if (librarySubPanel() === 'acquisitions') {
@@ -23000,6 +23011,10 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // guarded by a request id so a slow, now-stale response can never overwrite a fresher one.
   private branchLoanSearchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private branchLoanSearchRequestId = 0;
+  // Splits "find and request a book" from "track existing requests" into separate tabs —
+  // they used to be two stacked sections on one screen, which got long once there were
+  // several in-flight requests.
+  readonly branchLoanTab = signal<'search' | 'requests'>('search');
 
   // Newest first — the server returns bootstrap's array in plain insertion order.
   readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
