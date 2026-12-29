@@ -718,13 +718,6 @@ export type LibraryResourceRecord = {
   // non-empty (see createLibraryResource/updateLibraryResource's own comment) — a duplicate would
   // make a scan ambiguous. Empty string if this item has no barcode assigned.
   barcode: string;
-  // Interlibrary loans: the one deliberate, narrow exception to this app's per-company data
-  // isolation (see interlibrary-loan-repository.ts's own top-of-file comment). false by default —
-  // an admin opts a book IN one at a time, rather than a company's whole catalog becoming
-  // visible to every other company the moment Library Management is enabled. Only ever
-  // meaningful for type === 'book'; the UI doesn't offer this for electronic resources/research
-  // material, which have no copies to lend in the first place.
-  shareableForInterlibraryLoan: boolean;
   // RDA's three "3M" elements (content/media/carrier type) — free text rather than a server-side
   // enum since the fixed RDA term lists the client offers (see RDA_CONTENT_TYPES etc. in
   // library-cataloguing.util.ts) can grow without a server deploy; all optional/blank, same as
@@ -916,33 +909,32 @@ export type LibraryHoldRecord = {
   checkoutId: string | null;
 };
 
-export type InterlibraryLoanStatus = 'requested' | 'approved' | 'declined' | 'sent' | 'returned' | 'closed' | 'cancelled';
+export type LibraryBranchLoanStatus = 'requested' | 'approved' | 'declined' | 'sent' | 'returned' | 'closed' | 'cancelled';
 
-// Interlibrary loans: one company borrows a book from another company's catalog on behalf of
-// one of its own students. This is the one deliberate, narrow exception to this app's per-
-// company data isolation — see interlibrary-loan-repository.ts's own top-of-file comment for why
-// it's safe, and exactly how little crosses the company boundary. Lives in its own top-level
-// Firestore collection (not nested under either company's document) since both companies need
-// to read and act on the same record. title/author/language/the two company names are
-// denormalized onto the record at request time precisely so neither side ever has to read
-// anything live out of the other company's own data to display or act on this.
-export type InterlibraryLoanRequestRecord = {
+// A branch-to-branch loan: one branch borrows a book from another branch's stock on behalf of
+// one of its own students, when a title isn't available where that student actually is. This
+// always stays within one company (see LibraryBranchRecord's own comment — a real separate
+// organisation's library isn't a concept this app models), so it lives as a plain array in this
+// company's own LmsDataStore, same as every other Library record. It still keeps a full
+// request -> approve/decline -> sent -> returned -> closed lifecycle rather than collapsing to
+// Branch Transfer's simpler no-approval shape: the lending branch still gets an explicit
+// checkpoint before giving up one of its own copies, and the request is tied to a specific
+// student, which Branch Transfer's pure stock-relocation never is. title/author/language are
+// denormalized onto the record at request time, same reasoning as LibraryCheckoutRecord's own
+// denormalized fields, so displaying it never needs a second lookup.
+export type LibraryBranchLoanRequestRecord = {
   id: string;
-  status: InterlibraryLoanStatus;
-  borrowingCompanyId: string;
-  borrowingCompanyName: string;
-  // The student the borrowing company intends to lend this to once it arrives — never readable
-  // by the lending company (it has no business knowing who, specifically, at another company
-  // wants this); the lending side only ever sees the two company names and the book.
+  status: LibraryBranchLoanStatus;
+  borrowingBranchId: string;
+  // The student the borrowing branch intends to lend this to once it arrives.
   borrowingStudentId: string;
-  lendingCompanyId: string;
-  lendingCompanyName: string;
-  lendingResourceId: string;
+  lendingBranchId: string;
+  resourceId: string;
   title: string;
   author: string;
   language: string;
   requestedAt: string;
-  // Set when the lending company approves or declines (whichever happens).
+  // Set when the lending branch approves or declines (whichever happens).
   decidedAt: string | null;
   sentAt: string | null;
   returnedAt: string | null;
@@ -952,9 +944,9 @@ export type InterlibraryLoanRequestRecord = {
 };
 
 // Acquisitions: an ordinary, entirely single-company set of flat directories — same shape/
-// reasoning as Training Providers/Programmes above, none of the cross-company or student-privacy
-// complexity interlibrary loans or circulation have. Purely financial/procurement records; no
-// student is ever referenced by any of these.
+// reasoning as Training Providers/Programmes above, none of the student-privacy complexity
+// circulation or Branch Loans have. Purely financial/procurement records; no student is ever
+// referenced by any of these.
 export type LibrarySupplierRecord = {
   id: string;
   name: string;
@@ -1105,10 +1097,9 @@ export type LibrarySerialIssueInput = Omit<LibrarySerialIssueRecord, 'id' | 'rec
 // flat, ownerless Library registry (see LibraryAuthorityRecord's own comment on why a resource
 // links to a record here rather than storing a name/city string directly — this supersedes the
 // earlier fixed LIBRARY_LOCATIONS city list for exactly that reason: a free city name couldn't
-// tell two branches in the same city apart, and typos fragmented the location report). A real
-// *different* organisation's library is still handled by the separate, narrower Interlibrary
-// Loans feature (interlibrary-loan-repository.ts) — that one crosses the company boundary on
-// purpose; this one never does.
+// tell two branches in the same city apart, and typos fragmented the location report). Lending
+// between branches is always an internal matter — see LibraryBranchLoanRequestRecord — this app
+// has no concept of borrowing from a genuinely separate organisation's library.
 export type LibraryBranchRecord = {
   id: string;
   name: string;
@@ -1126,7 +1117,7 @@ export type LibraryItemCopyCondition = 'good' | 'damaged' | 'lost' | 'disposed';
 // LibraryResourceRecord's own comment), and nothing requires a copy row to exist for every unit
 // counted there — an admin can register as many or as few individual copies as they want to
 // track more precisely. A copy marked 'damaged'/'lost'/'disposed' stops counting toward
-// computeLibraryAvailableCopies, on top of the existing checkout/interlibrary-loan subtractions.
+// computeLibraryAvailableCopies, on top of the existing checkout/branch-loan subtractions.
 // Checkouts still work exactly as before, purely by count against the resource — this never ties
 // a checkout to one specific copy. copyNumber is a simple admin-assigned label (e.g. "1", "A",
 // an accession number) — free text, since real numbering schemes vary. Never deleted on disposal
@@ -1152,9 +1143,10 @@ export type LibraryBranchTransferStatus = 'requested' | 'completed' | 'cancelled
 
 // An internal move of one specific tracked copy from one branch to another — e.g. a patron asks
 // for a title at a branch that's out of copies, or an admin is just rebalancing stock. Unlike
-// Interlibrary Loans (a different company, negotiated approve/decline), this is entirely within
-// one company's own catalog, so there's no second party to approve it — 'requested' just means
-// "the copy is physically on its way and hasn't been confirmed received yet". Scoped to tracked
+// Branch Loans (LibraryBranchLoanRequestRecord — a specific student, a negotiated approve/decline
+// checkpoint), this is pure stock relocation with no borrower attached, so there's no approval
+// step — 'requested' just means "the copy is physically on its way and hasn't been confirmed
+// received yet". Scoped to tracked
 // copies only (LibraryItemCopyRecord): a resource with no individually tracked copies has no one
 // copy to move — its own single `location` field can just be edited directly instead. Completing
 // a transfer is what actually updates the copy's own `location` to toBranchId (see
@@ -1687,6 +1679,7 @@ export type LmsDataStore = {
   libraryAuthorities: LibraryAuthorityRecord[];
   libraryBranches: LibraryBranchRecord[];
   libraryBranchTransfers: LibraryBranchTransferRecord[];
+  libraryBranchLoanRequests: LibraryBranchLoanRequestRecord[];
   auditLogs: AuditLogEntry[];
   updatedAt: string;
   // Org-wide KPI review cycle: currentKpiYear is the one year anyone can still edit; every year a
@@ -1817,6 +1810,9 @@ export type LmsBootstrapResponse = {
   // Admin/manager only — an internal operational record of copies moving between branches, no
   // student-facing read or write action exists for it (see getBootstrap).
   libraryBranchTransfers: LibraryBranchTransferRecord[];
+  // Administrator only, same reasoning as libraryCheckouts/libraryHolds above — a branch loan
+  // request also names a specific student, and there's no student-facing action for it.
+  libraryBranchLoanRequests: LibraryBranchLoanRequestRecord[];
   // Administrator only — a training manager session gets an empty array here,
   // same restriction as libraryCheckouts/libraryHolds above, since audit entries can name any
   // user in the company, not just that manager's own team.

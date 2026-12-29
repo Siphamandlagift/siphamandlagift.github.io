@@ -42,8 +42,8 @@ import type {
   LibraryCheckoutRecord,
   LibraryFineStatus,
   LibraryHoldRecord,
-  InterlibraryLoanRequestRecord,
-  InterlibraryNetworkSearchResult,
+  LibraryBranchLoanRequestRecord,
+  LibraryBranchLoanNetworkSearchResult,
   LibrarySupplierInput,
   LibrarySupplierRecord,
   LibraryAuthorityInput,
@@ -187,6 +187,9 @@ export type LmsBootstrapResponse = {
   libraryBranches?: LibraryBranchRecord[];
   // Admin/manager only — absent for a student session, same reasoning as auditLogs below.
   libraryBranchTransfers?: LibraryBranchTransferRecord[];
+  // Administrator only, same reasoning as libraryCheckouts above — a branch loan request also
+  // names a specific student.
+  libraryBranchLoanRequests?: LibraryBranchLoanRequestRecord[];
   // Administrator only — empty/absent for a training manager or student, same restriction as
   // libraryCheckouts above (see getBootstrap server-side): entries can name any user in the
   // company, not just that manager's own team.
@@ -870,36 +873,32 @@ export class LmsBackendService {
     return this.http.put<LibraryHoldRecord>(`${this.config.baseUrl}/library/holds/${holdId}/fulfill`, { dueDate, branchId });
   }
 
-  searchInterlibraryNetwork(query: string): Observable<InterlibraryNetworkSearchResult[]> {
-    return this.http.get<InterlibraryNetworkSearchResult[]>(`${this.config.baseUrl}/library/interlibrary/search`, { params: { query } });
+  searchLibraryBranchLoanNetwork(query: string, borrowingBranchId: string): Observable<LibraryBranchLoanNetworkSearchResult[]> {
+    return this.http.get<LibraryBranchLoanNetworkSearchResult[]>(`${this.config.baseUrl}/library/branch-loans/search`, { params: { query, borrowingBranchId } });
   }
 
-  listInterlibraryLoanRequests(): Observable<InterlibraryLoanRequestRecord[]> {
-    return this.http.get<InterlibraryLoanRequestRecord[]>(`${this.config.baseUrl}/library/interlibrary/requests`);
+  createLibraryBranchLoanRequest(input: { borrowingBranchId: string; lendingBranchId: string; resourceId: string; borrowingStudentId: string }): Observable<LibraryBranchLoanRequestRecord> {
+    return this.http.post<LibraryBranchLoanRequestRecord>(`${this.config.baseUrl}/library/branch-loans`, input);
   }
 
-  createInterlibraryLoanRequest(input: { lendingCompanyId: string; lendingResourceId: string; borrowingStudentId: string }): Observable<InterlibraryLoanRequestRecord> {
-    return this.http.post<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests`, input);
+  decideLibraryBranchLoanRequest(requestId: string, decision: 'approve' | 'decline'): Observable<LibraryBranchLoanRequestRecord> {
+    return this.http.put<LibraryBranchLoanRequestRecord>(`${this.config.baseUrl}/library/branch-loans/${requestId}/${decision}`, {});
   }
 
-  decideInterlibraryLoanRequest(requestId: string, decision: 'approve' | 'decline'): Observable<InterlibraryLoanRequestRecord> {
-    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/${decision}`, {});
+  markLibraryBranchLoanSent(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.http.put<LibraryBranchLoanRequestRecord>(`${this.config.baseUrl}/library/branch-loans/${requestId}/sent`, {});
   }
 
-  markInterlibraryLoanSent(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/sent`, {});
+  markLibraryBranchLoanReturned(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.http.put<LibraryBranchLoanRequestRecord>(`${this.config.baseUrl}/library/branch-loans/${requestId}/returned`, {});
   }
 
-  markInterlibraryLoanReturned(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/returned`, {});
+  closeLibraryBranchLoanRequest(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.http.put<LibraryBranchLoanRequestRecord>(`${this.config.baseUrl}/library/branch-loans/${requestId}/close`, {});
   }
 
-  closeInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/close`, {});
-  }
-
-  cancelInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.http.put<InterlibraryLoanRequestRecord>(`${this.config.baseUrl}/library/interlibrary/requests/${requestId}/cancel`, {});
+  cancelLibraryBranchLoanRequest(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.http.put<LibraryBranchLoanRequestRecord>(`${this.config.baseUrl}/library/branch-loans/${requestId}/cancel`, {});
   }
 
   createLibrarySupplier(input: LibrarySupplierInput): Observable<LibrarySupplierRecord> {

@@ -570,10 +570,6 @@ export type LibraryResourceRecord = {
   // The value a barcode scanner reads for this item — unique per company when non-empty (see
   // library-barcode-scanner.component.ts). Empty string if none assigned.
   barcode: string;
-  // Interlibrary loans: opts this book into visibility for other companies' interlibrary loan
-  // search (see InterlibraryLoanRequestRecord below) — false by default, only ever meaningful
-  // for type === 'book'.
-  shareableForInterlibraryLoan: boolean;
   // RDA's three "3M" elements (content/media/carrier type) — free text, all optional/blank.
   contentType: string;
   mediaType: string;
@@ -721,29 +717,20 @@ export type LibraryHoldRecord = {
   checkoutId: string | null;
 };
 
-export type InterlibraryLoanStatus = 'requested' | 'approved' | 'declined' | 'sent' | 'returned' | 'closed' | 'cancelled';
+export type LibraryBranchLoanStatus = 'requested' | 'approved' | 'declined' | 'sent' | 'returned' | 'closed' | 'cancelled';
 
-// Interlibrary loans: one company borrows a book from another company's catalog on behalf of one
-// of its own students — the one deliberate, narrow exception to this app's usual per-company
-// data isolation (see the server's interlibrary-loan-repository.ts for exactly what crosses the
-// company boundary and why). Never rides along in bootstrap, unlike the rest of Library
-// Management — loaded on demand (see TrainingManagerDataService.loadInterlibraryLoanRequests).
-export type InterlibraryLoanRequestRecord = {
+// A branch-to-branch loan: one branch borrows a book from another branch's stock on behalf of
+// one of its own students, when a title isn't available where that student actually is — always
+// within this one company (see the server's LibraryBranchRecord comment), so unlike the old
+// cross-company version of this feature, it rides along in bootstrap like the rest of Library
+// Management.
+export type LibraryBranchLoanRequestRecord = {
   id: string;
-  status: InterlibraryLoanStatus;
-  // Which side of this request the current company is on — lets the UI split "my requests" from
-  // "incoming requests" without needing to know its own company id. Always 'borrower' on the
-  // record handed back by createInterlibraryLoanRequest (the creator always is one); set by the
-  // server on every record returned by loadInterlibraryLoanRequests.
-  callerRole: 'borrower' | 'lender';
-  borrowingCompanyId: string;
-  borrowingCompanyName: string;
-  // Absent when callerRole === 'lender' — the lending company never gets to see which specific
-  // student, at another company, a book is ultimately going to.
-  borrowingStudentId?: string;
-  lendingCompanyId: string;
-  lendingCompanyName: string;
-  lendingResourceId: string;
+  status: LibraryBranchLoanStatus;
+  borrowingBranchId: string;
+  borrowingStudentId: string;
+  lendingBranchId: string;
+  resourceId: string;
   title: string;
   author: string;
   language: string;
@@ -756,11 +743,11 @@ export type InterlibraryLoanRequestRecord = {
   notes: string;
 };
 
-// One row in an interlibrary loan search result — deliberately only this much of another
-// company's catalog (see searchInterlibraryNetwork's own comment server-side).
-export type InterlibraryNetworkSearchResult = {
-  lendingCompanyId: string;
-  lendingCompanyName: string;
+// One row in a branch loan search result — which OTHER branch has this title, and how many
+// copies of it are currently available there (see searchLibraryBranchLoanNetwork server-side).
+export type LibraryBranchLoanNetworkSearchResult = {
+  lendingBranchId: string;
+  lendingBranchName: string;
   resourceId: string;
   title: string;
   author: string;
@@ -769,7 +756,7 @@ export type InterlibraryNetworkSearchResult = {
 };
 
 // Acquisitions: a flat, admin-owned, purely financial/procurement set of directories — no
-// student or cross-company complexity at all, unlike circulation/interlibrary loans above.
+// student complexity at all, unlike circulation/Branch Loans above.
 export type LibrarySupplierRecord = {
   id: string;
   name: string;
@@ -1187,10 +1174,9 @@ export class TrainingManagerDataService {
   private readonly libraryCheckoutsSignal = signal<LibraryCheckoutRecord[]>([]);
   // Administrator only, same reasoning as libraryCheckouts above.
   private readonly libraryHoldsSignal = signal<LibraryHoldRecord[]>([]);
-  // Never bootstrap-hydrated, unlike every other library signal above — loaded on demand (see
-  // loadInterlibraryLoanRequests) since listing these means reading other companies' own data,
-  // not just this company's own document.
-  private readonly interlibraryLoanRequestsSignal = signal<InterlibraryLoanRequestRecord[]>([]);
+  // Administrator only, same reasoning as libraryCheckouts/libraryHolds above — a branch loan
+  // request also names a specific student.
+  private readonly libraryBranchLoanRequestsSignal = signal<LibraryBranchLoanRequestRecord[]>([]);
   // Acquisitions — flat, ownerless directories, same "both roles see it all" visibility as
   // trainingProviders/trainingProgrammes.
   private readonly librarySuppliersSignal = signal<LibrarySupplierRecord[]>([]);
@@ -1463,7 +1449,7 @@ export class TrainingManagerDataService {
   readonly libraryAvailableCopies = this.libraryAvailableCopiesSignal.asReadonly();
   readonly libraryCheckouts = this.libraryCheckoutsSignal.asReadonly();
   readonly libraryHolds = this.libraryHoldsSignal.asReadonly();
-  readonly interlibraryLoanRequests = this.interlibraryLoanRequestsSignal.asReadonly();
+  readonly libraryBranchLoanRequests = this.libraryBranchLoanRequestsSignal.asReadonly();
   readonly librarySuppliers = this.librarySuppliersSignal.asReadonly();
   readonly libraryBudgets = this.libraryBudgetsSignal.asReadonly();
   readonly libraryOrders = this.libraryOrdersSignal.asReadonly();
@@ -1989,6 +1975,7 @@ export class TrainingManagerDataService {
         this.libraryAuthoritiesSignal.set(bootstrap.libraryAuthorities ?? []);
         this.libraryBranchesSignal.set(bootstrap.libraryBranches ?? []);
         this.libraryBranchTransfersSignal.set(bootstrap.libraryBranchTransfers ?? []);
+        this.libraryBranchLoanRequestsSignal.set(bootstrap.libraryBranchLoanRequests ?? []);
         this.auditLogsSignal.set(bootstrap.auditLogs ?? []);
         const backendIdpEntriesByStudent = this.normalizeIdpEntriesByStudent(bootstrap.idpEntriesByStudent);
         const mergedIdpEntriesByStudent = {
@@ -4232,6 +4219,7 @@ export class TrainingManagerDataService {
           this.libraryAuthoritiesSignal.set(bootstrap.libraryAuthorities ?? []);
           this.libraryBranchesSignal.set(bootstrap.libraryBranches ?? []);
           this.libraryBranchTransfersSignal.set(bootstrap.libraryBranchTransfers ?? []);
+          this.libraryBranchLoanRequestsSignal.set(bootstrap.libraryBranchLoanRequests ?? []);
           this.auditLogsSignal.set(bootstrap.auditLogs ?? []);
           // A year the local cache's dirty timestamps were recorded against isn't comparable to a
           // *different* year's server data once someone opens a new IDP year mid-session — the
@@ -4594,48 +4582,56 @@ export class TrainingManagerDataService {
     );
   }
 
-  searchInterlibraryNetwork(query: string): Observable<InterlibraryNetworkSearchResult[]> {
-    return this.backend.searchInterlibraryNetwork(query);
+  searchLibraryBranchLoanNetwork(query: string, borrowingBranchId: string): Observable<LibraryBranchLoanNetworkSearchResult[]> {
+    return this.backend.searchLibraryBranchLoanNetwork(query, borrowingBranchId);
   }
 
-  createInterlibraryLoanRequest(input: { lendingCompanyId: string; lendingResourceId: string; borrowingStudentId: string }): Observable<InterlibraryLoanRequestRecord> {
-    return this.backend.createInterlibraryLoanRequest(input).pipe(
-      tap((request) => this.interlibraryLoanRequestsSignal.update((requests) => [request, ...requests])),
+  createLibraryBranchLoanRequest(input: { borrowingBranchId: string; lendingBranchId: string; resourceId: string; borrowingStudentId: string }): Observable<LibraryBranchLoanRequestRecord> {
+    return this.backend.createLibraryBranchLoanRequest(input).pipe(
+      tap((request) => this.libraryBranchLoanRequestsSignal.update((requests) => [request, ...requests])),
     );
   }
 
-  loadInterlibraryLoanRequests(): Observable<InterlibraryLoanRequestRecord[]> {
-    return this.backend.listInterlibraryLoanRequests().pipe(
-      tap((requests) => this.interlibraryLoanRequestsSignal.set(requests)),
-    );
+  private updateLibraryBranchLoanRequestSignal(request: LibraryBranchLoanRequestRecord) {
+    this.libraryBranchLoanRequestsSignal.update((requests) => requests.map((entry) => (entry.id === request.id ? request : entry)));
   }
 
-  private updateInterlibraryLoanRequestSignal(request: InterlibraryLoanRequestRecord) {
-    this.interlibraryLoanRequestsSignal.update((requests) => requests.map((entry) => (entry.id === request.id ? request : entry)));
+  // Approving/returning/cancelling (from 'approved') change whether this loan's copy counts
+  // against this company's available stock (see computeLibraryAvailableCopies server-side) — a
+  // refresh picks that up everywhere availability is shown (e.g. the Catalog page), the same
+  // reason receiveLibraryOrder above refreshes when it changes a resource's totalCopies.
+  // Declining/marking sent/closing never change availability, so they skip it.
+  approveLibraryBranchLoanRequest(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.backend.decideLibraryBranchLoanRequest(requestId, 'approve').pipe(tap((request) => {
+      this.updateLibraryBranchLoanRequestSignal(request);
+      this.refreshForCurrentSession();
+    }));
   }
 
-  approveInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.backend.decideInterlibraryLoanRequest(requestId, 'approve').pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  declineLibraryBranchLoanRequest(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.backend.decideLibraryBranchLoanRequest(requestId, 'decline').pipe(tap((request) => this.updateLibraryBranchLoanRequestSignal(request)));
   }
 
-  declineInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.backend.decideInterlibraryLoanRequest(requestId, 'decline').pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  markLibraryBranchLoanSent(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.backend.markLibraryBranchLoanSent(requestId).pipe(tap((request) => this.updateLibraryBranchLoanRequestSignal(request)));
   }
 
-  markInterlibraryLoanSent(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.backend.markInterlibraryLoanSent(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  markLibraryBranchLoanReturned(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.backend.markLibraryBranchLoanReturned(requestId).pipe(tap((request) => {
+      this.updateLibraryBranchLoanRequestSignal(request);
+      this.refreshForCurrentSession();
+    }));
   }
 
-  markInterlibraryLoanReturned(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.backend.markInterlibraryLoanReturned(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  closeLibraryBranchLoanRequest(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.backend.closeLibraryBranchLoanRequest(requestId).pipe(tap((request) => this.updateLibraryBranchLoanRequestSignal(request)));
   }
 
-  closeInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.backend.closeInterlibraryLoanRequest(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
-  }
-
-  cancelInterlibraryLoanRequest(requestId: string): Observable<InterlibraryLoanRequestRecord> {
-    return this.backend.cancelInterlibraryLoanRequest(requestId).pipe(tap((request) => this.updateInterlibraryLoanRequestSignal(request)));
+  cancelLibraryBranchLoanRequest(requestId: string): Observable<LibraryBranchLoanRequestRecord> {
+    return this.backend.cancelLibraryBranchLoanRequest(requestId).pipe(tap((request) => {
+      this.updateLibraryBranchLoanRequestSignal(request);
+      this.refreshForCurrentSession();
+    }));
   }
 
   createLibrarySupplier(input: LibrarySupplierInput): Observable<LibrarySupplierRecord> {

@@ -38,9 +38,9 @@ import {
   LibraryCheckoutRecord,
   LibraryFineStatus,
   LibraryHoldRecord,
-  InterlibraryLoanRequestRecord,
-  InterlibraryLoanStatus,
-  InterlibraryNetworkSearchResult,
+  LibraryBranchLoanRequestRecord,
+  LibraryBranchLoanStatus,
+  LibraryBranchLoanNetworkSearchResult,
   LibrarySupplierInput,
   LibrarySupplierRecord,
   LibraryBudgetInput,
@@ -626,7 +626,6 @@ type LibraryResourceFormControls = {
   edition: FormControl<string>;
   classification: FormControl<string>;
   barcode: FormControl<string>;
-  shareableForInterlibraryLoan: FormControl<boolean>;
   contentType: FormControl<string>;
   mediaType: FormControl<string>;
   carrierType: FormControl<string>;
@@ -1022,14 +1021,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </span>
                   <span>Borrower Lookup</span>
                 </button>
-                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'interlibrary'" (click)="selectLibrarySubPanel('interlibrary')">
+                <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'branch-loans'" (click)="selectLibrarySubPanel('branch-loans')">
                   <span class="admin-nav-subicon" aria-hidden="true">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
                       <circle cx="8" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"></circle>
                       <circle cx="16" cy="12" r="4.2" stroke="currentColor" stroke-width="1.8"></circle>
                     </svg>
                   </span>
-                  <span>Interlibrary Loans</span>
+                  <span>Branch Loans</span>
                 </button>
                 <button type="button" class="admin-nav-subitem" [class.active]="librarySubPanel() === 'acquisitions'" (click)="selectLibrarySubPanel('acquisitions')">
                   <span class="admin-nav-subicon" aria-hidden="true">
@@ -7599,28 +7598,38 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
               </section>
               }
 
-              @if (librarySubPanel() === 'interlibrary') {
+              @if (librarySubPanel() === 'branch-loans') {
               <section class="admin-section-card">
                 <div class="section-heading-block">
-                  <p class="eyebrow">Interlibrary Loans</p>
+                  <p class="eyebrow">Branch Loans</p>
                 </div>
+
+                <label class="admin-edit-form-span-2">
+                  Borrowing branch
+                  <select [formControl]="branchLoanBorrowingBranchIdControl" (change)="onBranchLoanBorrowingBranchChange()">
+                    <option value="" disabled>-- Select a branch --</option>
+                    @for (branch of managerData.libraryBranches(); track branch.id) {
+                      <option [value]="branch.id">{{ branch.name }}</option>
+                    }
+                  </select>
+                </label>
 
                 <div class="admin-toolbar">
                   <input
                     type="search"
                     class="admin-inline-search"
-                    placeholder="Search other libraries by title or author…"
-                    [value]="interlibrarySearchQuery()"
-                    (input)="onInterlibrarySearchInput($event)"
-                    (keyup.enter)="submitInterlibrarySearch()" />
-                  <button type="button" class="admin-secondary-btn" [disabled]="searchingInterlibrary()" (click)="submitInterlibrarySearch()">
-                    {{ searchingInterlibrary() ? 'Searching…' : 'Search' }}
+                    placeholder="Search other branches by title or author…"
+                    [value]="branchLoanSearchQuery()"
+                    (input)="onBranchLoanSearchInput($event)"
+                    (keyup.enter)="submitBranchLoanSearch()" />
+                  <button type="button" class="admin-secondary-btn" [disabled]="searchingBranchLoanNetwork()" (click)="submitBranchLoanSearch()">
+                    {{ searchingBranchLoanNetwork() ? 'Searching…' : 'Search' }}
                   </button>
                 </div>
 
                 <label class="admin-edit-form-span-2">
                   Requesting for learner
-                  <select [formControl]="interlibraryRequestStudentIdControl">
+                  <select [formControl]="branchLoanRequestStudentIdControl">
                     <option value="" disabled>-- Select a learner --</option>
                     @for (student of managerData.students(); track student.id) {
                       <option [value]="student.id">{{ student.name }} {{ student.surname }}</option>
@@ -7628,8 +7637,8 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </select>
                 </label>
 
-                @if (interlibrarySearchError()) {
-                  <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ interlibrarySearchError() }}</div>
+                @if (branchLoanSearchError()) {
+                  <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ branchLoanSearchError() }}</div>
                 }
 
                 <div class="training-provider-table-wrap">
@@ -7637,13 +7646,13 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     <span>Title</span>
                     <span>Author</span>
                     <span>Language</span>
-                    <span>Library</span>
+                    <span>Branch</span>
                     <span>Available</span>
                     <span>Actions</span>
                   </div>
 
                   <div class="training-provider-list">
-                  @for (result of interlibrarySearchResults(); track (result.lendingCompanyId + result.resourceId)) {
+                  @for (result of branchLoanSearchResults(); track (result.lendingBranchId + result.resourceId)) {
                     <article class="training-provider-row library-resource-row">
                       <div class="training-provider-cell training-provider-primary">
                         <span class="training-provider-avatar" aria-hidden="true">{{ result.title[0] }}</span>
@@ -7661,8 +7670,8 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                         <span>{{ result.language }}</span>
                       </div>
                       <div class="training-provider-cell">
-                        <div class="admin-user-field-label">Library</div>
-                        <span>{{ result.lendingCompanyName }}</span>
+                        <div class="admin-user-field-label">Branch</div>
+                        <span>{{ result.lendingBranchName }}</span>
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Available</div>
@@ -7676,19 +7685,19 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                           <button
                             type="button"
                             class="admin-inline-btn"
-                            [disabled]="result.availableCopies <= 0 || interlibraryRequestStudentIdControl.invalid || requestingInterlibraryLoanFor() === result.resourceId"
-                            (click)="submitInterlibraryLoanRequest(result)">
-                            {{ requestingInterlibraryLoanFor() === result.resourceId ? 'Requesting…' : 'Request' }}
+                            [disabled]="result.availableCopies <= 0 || branchLoanBorrowingBranchIdControl.invalid || branchLoanRequestStudentIdControl.invalid || requestingBranchLoanFor() === (result.lendingBranchId + ':' + result.resourceId)"
+                            (click)="submitBranchLoanRequest(result)">
+                            {{ requestingBranchLoanFor() === (result.lendingBranchId + ':' + result.resourceId) ? 'Requesting…' : 'Request' }}
                           </button>
                         </div>
                       </div>
                     </article>
                   } @empty {
                     <div class="admin-empty-state">
-                      @if (hasSearchedInterlibrary()) {
-                        No other libraries on SkillsConnect currently have a matching book marked for interlibrary loan.
+                      @if (hasSearchedBranchLoanNetwork()) {
+                        No other branch currently has a matching title.
                       } @else {
-                        Search for a title or author to find books other libraries on SkillsConnect are offering for interlibrary loan.
+                        Pick a borrowing branch, then search for a title or author to find books other branches have in stock.
                       }
                     </div>
                   }
@@ -7698,97 +7707,61 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
               <section class="admin-section-card">
                 <div class="section-heading-block">
-                  <p class="eyebrow">My Requests (borrowing)</p>
+                  <p class="eyebrow">Branch Loan Requests</p>
                 </div>
 
                 <div class="training-provider-table-wrap">
                   <div class="training-provider-row library-checkout-row training-provider-table-head">
                     <span>Book</span>
-                    <span>Library</span>
+                    <span>Borrowing Branch</span>
+                    <span>Lending Branch</span>
                     <span>Status</span>
                     <span>Actions</span>
                   </div>
 
                   <div class="training-provider-list">
-                  @for (request of myInterlibraryLoanRequests(); track request.id) {
+                  @for (request of libraryBranchLoanRequests(); track request.id) {
                     <article class="training-provider-row library-checkout-row">
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Book</div>
                         <span>{{ request.title }}</span>
                       </div>
                       <div class="training-provider-cell">
-                        <div class="admin-user-field-label">Library</div>
-                        <span>{{ request.lendingCompanyName }}</span>
+                        <div class="admin-user-field-label">Borrowing Branch</div>
+                        <span>{{ libraryBranchLabel(request.borrowingBranchId) }}</span>
+                      </div>
+                      <div class="training-provider-cell">
+                        <div class="admin-user-field-label">Lending Branch</div>
+                        <span>{{ libraryBranchLabel(request.lendingBranchId) }}</span>
                       </div>
                       <div class="training-provider-cell">
                         <div class="admin-user-field-label">Status</div>
-                        <span class="provider-status-pill provider-status-pill-active">{{ interlibraryLoanStatusLabel(request.status) }}</span>
-                      </div>
-                      <div class="training-provider-cell training-provider-actions-cell">
-                        <div class="admin-user-field-label">Actions</div>
-                        <div class="admin-user-actions">
-                          @if (request.status === 'requested' || request.status === 'approved') {
-                            <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="cancelInterlibraryLoanRequest(request)">Cancel</button>
-                          }
-                          @if (request.status === 'sent') {
-                            <button type="button" class="admin-inline-btn" (click)="markInterlibraryLoanReturned(request)">Mark Returned</button>
-                          }
-                        </div>
-                      </div>
-                    </article>
-                  } @empty {
-                    <div class="admin-empty-state">You haven't requested anything from another library yet.</div>
-                  }
-                  </div>
-                </div>
-              </section>
-
-              <section class="admin-section-card">
-                <div class="section-heading-block">
-                  <p class="eyebrow">Incoming Requests (lending)</p>
-                </div>
-
-                <div class="training-provider-table-wrap">
-                  <div class="training-provider-row library-checkout-row training-provider-table-head">
-                    <span>Book</span>
-                    <span>Library</span>
-                    <span>Status</span>
-                    <span>Actions</span>
-                  </div>
-
-                  <div class="training-provider-list">
-                  @for (request of incomingInterlibraryLoanRequests(); track request.id) {
-                    <article class="training-provider-row library-checkout-row">
-                      <div class="training-provider-cell">
-                        <div class="admin-user-field-label">Book</div>
-                        <span>{{ request.title }}</span>
-                      </div>
-                      <div class="training-provider-cell">
-                        <div class="admin-user-field-label">Library</div>
-                        <span>{{ request.borrowingCompanyName }}</span>
-                      </div>
-                      <div class="training-provider-cell">
-                        <div class="admin-user-field-label">Status</div>
-                        <span class="provider-status-pill provider-status-pill-active">{{ interlibraryLoanStatusLabel(request.status) }}</span>
+                        <span class="provider-status-pill provider-status-pill-active">{{ libraryBranchLoanStatusLabel(request.status) }}</span>
                       </div>
                       <div class="training-provider-cell training-provider-actions-cell">
                         <div class="admin-user-field-label">Actions</div>
                         <div class="admin-user-actions">
                           @if (request.status === 'requested') {
-                            <button type="button" class="admin-inline-btn" (click)="approveInterlibraryLoanRequest(request)">Approve</button>
-                            <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="declineInterlibraryLoanRequest(request)">Decline</button>
+                            <button type="button" class="admin-inline-btn" (click)="approveLibraryBranchLoanRequest(request)">Approve</button>
+                            <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="declineLibraryBranchLoanRequest(request)">Decline</button>
+                          }
+                          @if (request.status === 'requested' || request.status === 'approved') {
+                            <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="cancelLibraryBranchLoanRequest(request)">Cancel</button>
                           }
                           @if (request.status === 'approved') {
-                            <button type="button" class="admin-inline-btn" (click)="markInterlibraryLoanSent(request)">Mark Sent</button>
+                            <button type="button" class="admin-inline-btn" (click)="markLibraryBranchLoanSent(request)">Mark Sent</button>
+                          }
+                          @if (request.status === 'sent') {
+                            <button type="button" class="admin-inline-btn" (click)="markLibraryBranchLoanReturned(request)">Mark Returned</button>
                           }
                           @if (request.status === 'returned') {
-                            <button type="button" class="admin-inline-btn" (click)="closeInterlibraryLoanRequest(request)">Close</button>
+                            <button type="button" class="admin-inline-btn" (click)="closeLibraryBranchLoanRequest(request)">Close</button>
                           }
                         </div>
                       </div>
                     </article>
                   } @empty {
-                    <div class="admin-empty-state">No other library has requested one of your books yet.</div>
+                    <div class="admin-empty-state">No branch loans have been requested yet.</div>
                   }
                   </div>
                 </div>
@@ -9753,13 +9726,6 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   }
                 </label>
               </div>
-              @if (form.controls.type.value === 'book') {
-                <div class="admin-form-section-heading admin-form-span-full">Interlibrary Loans</div>
-                <label class="checkbox-label admin-edit-form-span-2">
-                  <input type="checkbox" [formControl]="form.controls.shareableForInterlibraryLoan" />
-                  <span>Offer this book to other libraries on SkillsConnect for interlibrary loan</span>
-                </label>
-              }
             </ng-template>
           }
 
@@ -20853,11 +20819,6 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     if (this.libraryOnlyHiddenNavItems.has(panel) && this.managerData.plan() === 'library') {
       return;
     }
-    if (panel === 'library') {
-      // Never rides along in bootstrap (see interlibraryLoanRequests' own comment) — refreshed
-      // every time this panel is opened instead, since it's a relatively infrequent action.
-      this.managerData.loadInterlibraryLoanRequests().subscribe({ error: () => {} });
-    }
     // Mirrors training-manager-profile.component.ts's own selectPanel teardown for the same
     // reason it existed there: leaving the course builder open mid-edit while browsing away to
     // another panel and back would otherwise resurface stale in-progress state.
@@ -23013,30 +22974,35 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     return students.filter((student) => `${student.name} ${student.surname} ${student.email}`.toLowerCase().includes(query));
   });
 
-  // Interlibrary loans — the one deliberate, narrow exception to this app's per-company data
-  // isolation (see InterlibraryLoanRequestRecord's own comment). Results/requests are plain
-  // signals (not derived from managerData) since they come from an on-demand search/load, not
-  // bootstrap.
-  readonly interlibrarySearchQuery = signal('');
-  readonly interlibrarySearchResults = signal<InterlibraryNetworkSearchResult[]>([]);
-  readonly searchingInterlibrary = signal(false);
-  readonly interlibrarySearchError = signal('');
+  // Branch loans — one branch borrows a book from another branch's stock on behalf of one of its
+  // own students (see LibraryBranchLoanRequestRecord's own comment). Search results are a plain
+  // signal (not derived from managerData) since they come from an on-demand search, not bootstrap
+  // — unlike the request list itself, which rides along in bootstrap like the rest of Library
+  // Management (see managerData.libraryBranchLoanRequests below).
+  readonly branchLoanSearchQuery = signal('');
+  readonly branchLoanSearchResults = signal<LibraryBranchLoanNetworkSearchResult[]>([]);
+  readonly searchingBranchLoanNetwork = signal(false);
+  readonly branchLoanSearchError = signal('');
   // Distinguishes "haven't searched yet" from "searched and found nothing" in the empty state —
-  // without this, a genuine zero-result search (e.g. no other company has a matching shareable
-  // book) looks identical to the untouched initial screen, which reads as the search being broken.
-  readonly hasSearchedInterlibrary = signal(false);
-  readonly interlibraryRequestStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
-  readonly requestingInterlibraryLoanFor = signal<string | null>(null);
+  // without this, a genuine zero-result search (e.g. no other branch has a copy of this title)
+  // looks identical to the untouched initial screen, which reads as the search being broken.
+  readonly hasSearchedBranchLoanNetwork = signal(false);
+  // Which of OUR branches is borrowing — required before a search means anything (it's what gets
+  // excluded from results, and what the request is ultimately made on behalf of), so changing it
+  // re-runs the current search rather than needing a separate "go" action.
+  readonly branchLoanBorrowingBranchIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly branchLoanRequestStudentIdControl = new FormControl('', { nonNullable: true, validators: [Validators.required] });
+  readonly requestingBranchLoanFor = signal<string | null>(null);
   // Typing here behaves like the Checkout/Returns search box (filters as you type, no Enter or
-  // button needed) even though — unlike that one — every keystroke is a real cross-company network
-  // read, not a filter over already-loaded data (see searchInterlibraryNetwork's own comment on why
-  // that read isn't free). Debounced so a fast typist doesn't fire one request per keystroke, and
+  // button needed) even though — unlike that one — every keystroke is a real network read, not a
+  // filter over already-loaded data (see searchLibraryBranchLoanNetwork's own comment on why that
+  // read isn't free). Debounced so a fast typist doesn't fire one request per keystroke, and
   // guarded by a request id so a slow, now-stale response can never overwrite a fresher one.
-  private interlibrarySearchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-  private interlibrarySearchRequestId = 0;
+  private branchLoanSearchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private branchLoanSearchRequestId = 0;
 
-  readonly myInterlibraryLoanRequests = computed(() => this.managerData.interlibraryLoanRequests().filter((request) => request.callerRole === 'borrower'));
-  readonly incomingInterlibraryLoanRequests = computed(() => this.managerData.interlibraryLoanRequests().filter((request) => request.callerRole === 'lender'));
+  // Newest first — the server returns bootstrap's array in plain insertion order.
+  readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
 
   // Acquisitions — same add/edit-modal pattern as Training Providers/Programmes above, just
   // four parallel small directories instead of one.
@@ -23154,9 +23120,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   readonly barcodeScanFeedback = signal('');
 
   // Library's own left-pane sub-navigation — one sub-section's content shown at a time, instead
-  // of every Catalog/Checkout/Holds/Borrower Lookup/Interlibrary Loans/Acquisitions card stacked
+  // of every Catalog/Checkout/Holds/Borrower Lookup/Branch Loans/Acquisitions card stacked
   // on one long page.
-  readonly librarySubPanel = signal<'catalog' | 'cataloguing' | 'authority-control' | 'branches' | 'checkout' | 'holds' | 'borrower-lookup' | 'interlibrary' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'notices-events' | 'help-desk' | 'reports'>('catalog');
+  readonly librarySubPanel = signal<'catalog' | 'cataloguing' | 'authority-control' | 'branches' | 'checkout' | 'holds' | 'borrower-lookup' | 'branch-loans' | 'acquisitions' | 'legal-deposit' | 'serials' | 'digital-repository' | 'notices-events' | 'help-desk' | 'reports'>('catalog');
   // Whether the Library sidebar item's nested sub-nav dropdown is shown — separate from
   // selectedPanel so the dropdown can be collapsed without navigating away from the Library
   // content itself (see toggleLibraryNav).
@@ -23209,8 +23175,8 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     if (this.assignWizardToastTimer) {
       clearTimeout(this.assignWizardToastTimer);
     }
-    if (this.interlibrarySearchDebounceTimer) {
-      clearTimeout(this.interlibrarySearchDebounceTimer);
+    if (this.branchLoanSearchDebounceTimer) {
+      clearTimeout(this.branchLoanSearchDebounceTimer);
     }
     this.reportSnapshotRefreshSub.unsubscribe();
   }
@@ -25192,7 +25158,6 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       edition: new FormControl('', { nonNullable: true }),
       classification: new FormControl('', { nonNullable: true }),
       barcode: new FormControl('', { nonNullable: true }),
-      shareableForInterlibraryLoan: new FormControl(false, { nonNullable: true }),
       contentType: new FormControl('', { nonNullable: true }),
       mediaType: new FormControl('', { nonNullable: true }),
       carrierType: new FormControl('', { nonNullable: true }),
@@ -25238,7 +25203,6 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       edition: value.edition.trim(),
       classification: value.classification.trim(),
       barcode: value.barcode.trim(),
-      shareableForInterlibraryLoan: value.type === 'book' && value.shareableForInterlibraryLoan,
       contentType: value.contentType,
       mediaType: value.mediaType,
       carrierType: value.carrierType,
@@ -25251,7 +25215,6 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     this.addLibraryResourceForm.reset({
       type: 'book', title: '', author: '', language: '', genre: '', totalCopies: 1, link: '', location: '',
       isbn: '', publisher: '', publicationYear: null, edition: '', classification: '', barcode: '',
-      shareableForInterlibraryLoan: false,
       contentType: '', mediaType: '', carrierType: '', subjectHeadingIds: [], authorAuthorityId: null,
     });
     this.libraryAuthorAuthoritySearchTerm.set('');
@@ -25286,9 +25249,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   private getLibraryBulkUploadTemplateRows() {
     return [
-      ['Type', 'Title', 'Author', 'Language', 'Genre', 'Total Copies', 'Link', 'Location', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode', 'Shareable For Interlibrary Loan'],
-      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', 'Health & Wellness', '3', '', 'Central Library', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', '', 'Yes'],
-      ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', 'Education & Reference', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', '', ''],
+      ['Type', 'Title', 'Author', 'Language', 'Genre', 'Total Copies', 'Link', 'Location', 'ISBN/ISSN', 'Publisher', 'Publication Year', 'Edition', 'Classification', 'Barcode'],
+      ['book', 'Introduction to Occupational Health', 'J. Naidoo', 'English', 'Health & Wellness', '3', '', 'Central Library', '978-0-123456-78-9', 'Juta', '2022', '2nd', 'WA 400', ''],
+      ['electronic-resource', 'SETA Grant Guidelines (PDF)', 'Department of Labour', 'English', 'Education & Reference', '', 'https://example.com/seta-grant-guidelines.pdf', '', '', '', '', '', '', ''],
     ];
   }
 
@@ -25516,8 +25479,6 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       }
     }
 
-    const rawShareable = (record.get('shareableforinterlibraryloan') ?? '').trim().toLowerCase();
-
     return {
       type,
       title,
@@ -25533,7 +25494,6 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       edition: (record.get('edition') ?? '').trim(),
       classification: (record.get('classification') ?? '').trim(),
       barcode: (record.get('barcode') ?? '').trim(),
-      shareableForInterlibraryLoan: type === 'book' && (rawShareable === 'yes' || rawShareable === 'true'),
       // Not columns in the plain CSV/XLSX bulk-upload template — an admin cataloguing in bulk
       // this way gets a plain bibliographic record; RDA content/media/carrier type and authority
       // links (subject headings, linked author) are set afterwards via the resource editor, or
@@ -25562,7 +25522,6 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
       edition: resource.edition,
       classification: resource.classification,
       barcode: resource.barcode,
-      shareableForInterlibraryLoan: resource.shareableForInterlibraryLoan,
       contentType: resource.contentType ?? '',
       mediaType: resource.mediaType ?? '',
       carrierType: resource.carrierType ?? '',
@@ -25884,71 +25843,94 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     this.libraryCatalogSearchQuery.set((event.target as HTMLInputElement).value);
   }
 
-  onInterlibrarySearchInput(event: Event) {
-    this.interlibrarySearchQuery.set((event.target as HTMLInputElement).value);
-    if (this.interlibrarySearchDebounceTimer) {
-      clearTimeout(this.interlibrarySearchDebounceTimer);
-    }
-    this.interlibrarySearchDebounceTimer = setTimeout(() => this.submitInterlibrarySearch(), 400);
+  onBranchLoanSearchInput(event: Event) {
+    this.branchLoanSearchQuery.set((event.target as HTMLInputElement).value);
+    this.scheduleBranchLoanSearch();
   }
 
-  async submitInterlibrarySearch() {
-    if (this.interlibrarySearchDebounceTimer) {
-      clearTimeout(this.interlibrarySearchDebounceTimer);
-      this.interlibrarySearchDebounceTimer = null;
+  // Changing which branch is borrowing changes what has to be excluded from results, so it needs
+  // to re-run the search immediately — unlike typing, there's no need to debounce a select change.
+  onBranchLoanBorrowingBranchChange() {
+    if (this.branchLoanSearchDebounceTimer) {
+      clearTimeout(this.branchLoanSearchDebounceTimer);
+      this.branchLoanSearchDebounceTimer = null;
     }
-
-    const requestId = ++this.interlibrarySearchRequestId;
-    this.searchingInterlibrary.set(true);
-    this.interlibrarySearchError.set('');
-    try {
-      const results = await firstValueFrom(this.managerData.searchInterlibraryNetwork(this.interlibrarySearchQuery()));
-      if (requestId !== this.interlibrarySearchRequestId) {
-        return;
-      }
-      this.interlibrarySearchResults.set(results);
-      this.hasSearchedInterlibrary.set(true);
-    } catch (error: any) {
-      if (requestId !== this.interlibrarySearchRequestId) {
-        return;
-      }
-      this.interlibrarySearchError.set(error?.error?.message || 'Could not search the interlibrary network. Please check your connection and try again.');
-    } finally {
-      if (requestId === this.interlibrarySearchRequestId) {
-        this.searchingInterlibrary.set(false);
-      }
-    }
+    void this.submitBranchLoanSearch();
   }
 
-  async submitInterlibraryLoanRequest(result: InterlibraryNetworkSearchResult) {
-    if (this.interlibraryRequestStudentIdControl.invalid) {
-      this.interlibraryRequestStudentIdControl.markAsTouched();
+  private scheduleBranchLoanSearch() {
+    if (this.branchLoanSearchDebounceTimer) {
+      clearTimeout(this.branchLoanSearchDebounceTimer);
+    }
+    this.branchLoanSearchDebounceTimer = setTimeout(() => this.submitBranchLoanSearch(), 400);
+  }
+
+  async submitBranchLoanSearch() {
+    if (this.branchLoanSearchDebounceTimer) {
+      clearTimeout(this.branchLoanSearchDebounceTimer);
+      this.branchLoanSearchDebounceTimer = null;
+    }
+    if (this.branchLoanBorrowingBranchIdControl.invalid) {
       return;
     }
 
-    this.requestingInterlibraryLoanFor.set(result.resourceId);
-    this.interlibrarySearchError.set('');
+    const requestId = ++this.branchLoanSearchRequestId;
+    this.searchingBranchLoanNetwork.set(true);
+    this.branchLoanSearchError.set('');
     try {
-      await firstValueFrom(this.managerData.createInterlibraryLoanRequest({
-        lendingCompanyId: result.lendingCompanyId,
-        lendingResourceId: result.resourceId,
-        borrowingStudentId: this.interlibraryRequestStudentIdControl.value,
+      const results = await firstValueFrom(this.managerData.searchLibraryBranchLoanNetwork(this.branchLoanSearchQuery(), this.branchLoanBorrowingBranchIdControl.value));
+      if (requestId !== this.branchLoanSearchRequestId) {
+        return;
+      }
+      this.branchLoanSearchResults.set(results);
+      this.hasSearchedBranchLoanNetwork.set(true);
+    } catch (error: any) {
+      if (requestId !== this.branchLoanSearchRequestId) {
+        return;
+      }
+      this.branchLoanSearchError.set(error?.error?.message || 'Could not search other branches. Please check your connection and try again.');
+    } finally {
+      if (requestId === this.branchLoanSearchRequestId) {
+        this.searchingBranchLoanNetwork.set(false);
+      }
+    }
+  }
+
+  private branchLoanResultKey(result: LibraryBranchLoanNetworkSearchResult): string {
+    return `${result.lendingBranchId}:${result.resourceId}`;
+  }
+
+  async submitBranchLoanRequest(result: LibraryBranchLoanNetworkSearchResult) {
+    if (this.branchLoanBorrowingBranchIdControl.invalid || this.branchLoanRequestStudentIdControl.invalid) {
+      this.branchLoanBorrowingBranchIdControl.markAsTouched();
+      this.branchLoanRequestStudentIdControl.markAsTouched();
+      return;
+    }
+
+    this.requestingBranchLoanFor.set(this.branchLoanResultKey(result));
+    this.branchLoanSearchError.set('');
+    try {
+      await firstValueFrom(this.managerData.createLibraryBranchLoanRequest({
+        borrowingBranchId: this.branchLoanBorrowingBranchIdControl.value,
+        lendingBranchId: result.lendingBranchId,
+        resourceId: result.resourceId,
+        borrowingStudentId: this.branchLoanRequestStudentIdControl.value,
       }));
       // Pull this one result's availability back down by one — the admin can see the request now
-      // shows up under "My Requests" below without needing to re-run the search to notice it.
-      this.interlibrarySearchResults.update((results) => results.map((entry) =>
-        entry.resourceId === result.resourceId && entry.lendingCompanyId === result.lendingCompanyId
+      // shows up in the table below without needing to re-run the search to notice it.
+      this.branchLoanSearchResults.update((results) => results.map((entry) =>
+        this.branchLoanResultKey(entry) === this.branchLoanResultKey(result)
           ? { ...entry, availableCopies: Math.max(0, entry.availableCopies - 1) }
           : entry,
       ));
     } catch (error: any) {
-      this.interlibrarySearchError.set(error?.error?.message || 'Could not create this request. Please check your connection and try again.');
+      this.branchLoanSearchError.set(error?.error?.message || 'Could not create this request. Please check your connection and try again.');
     } finally {
-      this.requestingInterlibraryLoanFor.set(null);
+      this.requestingBranchLoanFor.set(null);
     }
   }
 
-  interlibraryLoanStatusLabel(status: InterlibraryLoanStatus): string {
+  libraryBranchLoanStatusLabel(status: LibraryBranchLoanStatus): string {
     switch (status) {
       case 'requested': return 'Requested';
       case 'approved': return 'Approved';
@@ -25960,59 +25942,59 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
     }
   }
 
-  async approveInterlibraryLoanRequest(request: InterlibraryLoanRequestRecord) {
+  async approveLibraryBranchLoanRequest(request: LibraryBranchLoanRequestRecord) {
     try {
-      await firstValueFrom(this.managerData.approveInterlibraryLoanRequest(request.id));
+      await firstValueFrom(this.managerData.approveLibraryBranchLoanRequest(request.id));
     } catch (error: any) {
       alert(error?.error?.message || 'Could not approve this request. Please check your connection and try again.');
     }
   }
 
-  async declineInterlibraryLoanRequest(request: InterlibraryLoanRequestRecord) {
-    const shouldDecline = confirm(`Decline the request for "${request.title}" from ${request.borrowingCompanyName}?`);
+  async declineLibraryBranchLoanRequest(request: LibraryBranchLoanRequestRecord) {
+    const shouldDecline = confirm(`Decline the request for "${request.title}" from ${this.libraryBranchLabel(request.borrowingBranchId)}?`);
     if (!shouldDecline) {
       return;
     }
 
     try {
-      await firstValueFrom(this.managerData.declineInterlibraryLoanRequest(request.id));
+      await firstValueFrom(this.managerData.declineLibraryBranchLoanRequest(request.id));
     } catch {
       alert('Failed to decline this request. Please check your connection and try again.');
     }
   }
 
-  async markInterlibraryLoanSent(request: InterlibraryLoanRequestRecord) {
+  async markLibraryBranchLoanSent(request: LibraryBranchLoanRequestRecord) {
     try {
-      await firstValueFrom(this.managerData.markInterlibraryLoanSent(request.id));
+      await firstValueFrom(this.managerData.markLibraryBranchLoanSent(request.id));
     } catch {
       alert('Failed to mark this request as sent. Please check your connection and try again.');
     }
   }
 
-  async markInterlibraryLoanReturned(request: InterlibraryLoanRequestRecord) {
+  async markLibraryBranchLoanReturned(request: LibraryBranchLoanRequestRecord) {
     try {
-      await firstValueFrom(this.managerData.markInterlibraryLoanReturned(request.id));
+      await firstValueFrom(this.managerData.markLibraryBranchLoanReturned(request.id));
     } catch {
       alert('Failed to mark this request as returned. Please check your connection and try again.');
     }
   }
 
-  async closeInterlibraryLoanRequest(request: InterlibraryLoanRequestRecord) {
+  async closeLibraryBranchLoanRequest(request: LibraryBranchLoanRequestRecord) {
     try {
-      await firstValueFrom(this.managerData.closeInterlibraryLoanRequest(request.id));
+      await firstValueFrom(this.managerData.closeLibraryBranchLoanRequest(request.id));
     } catch {
       alert('Failed to close this request. Please check your connection and try again.');
     }
   }
 
-  async cancelInterlibraryLoanRequest(request: InterlibraryLoanRequestRecord) {
-    const shouldCancel = confirm(`Cancel your request for "${request.title}" from ${request.lendingCompanyName}?`);
+  async cancelLibraryBranchLoanRequest(request: LibraryBranchLoanRequestRecord) {
+    const shouldCancel = confirm(`Cancel the request for "${request.title}" from ${this.libraryBranchLabel(request.lendingBranchId)}?`);
     if (!shouldCancel) {
       return;
     }
 
     try {
-      await firstValueFrom(this.managerData.cancelInterlibraryLoanRequest(request.id));
+      await firstValueFrom(this.managerData.cancelLibraryBranchLoanRequest(request.id));
     } catch {
       alert('Failed to cancel this request. Please check your connection and try again.');
     }

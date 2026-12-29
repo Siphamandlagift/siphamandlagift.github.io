@@ -350,7 +350,6 @@ export function mapMarcRecordToImportRow(
     edition,
     classification,
     barcode: '',
-    shareableForInterlibraryLoan: false,
     contentType,
     mediaType,
     carrierType,

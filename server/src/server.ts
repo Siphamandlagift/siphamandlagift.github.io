@@ -34,19 +34,8 @@ import {
   lookupCertificateSerial,
 } from './platform-repository.js';
 import { createSuperAdminRouter } from './super-admin-routes.js';
-import {
-  searchInterlibraryNetwork,
-  createInterlibraryLoanRequest,
-  listInterlibraryLoanRequestsForCompany,
-  decideInterlibraryLoanRequest,
-  markInterlibraryLoanSent,
-  markInterlibraryLoanReturned,
-  closeInterlibraryLoanRequest,
-  cancelInterlibraryLoanRequest,
-  getActiveOutgoingInterlibraryLoanCounts,
-} from './interlibrary-loan-repository.js';
 import { isFeatureAllowedForPlan, type GatedFeature } from './plan-features.js';
-import type { AuditLogRecordInput, AuthAccountRecord, CertificateVerificationResult, EnrollmentStudentRecord, InterlibraryLoanRequestRecord, IssuedCertificateRecord, SubscriptionPlan } from './contracts.js';
+import type { AuditLogRecordInput, AuthAccountRecord, CertificateVerificationResult, EnrollmentStudentRecord, IssuedCertificateRecord, SubscriptionPlan } from './contracts.js';
 import { renderCourseCompletionCertificatePdf } from './certificate-pdf.js';
 
 // Augments Express's Request with the per-request state the middleware chain below attaches
@@ -1233,7 +1222,6 @@ const libraryResourceInputSchema = z.object({
   edition: z.string().optional(),
   classification: z.string().optional(),
   barcode: z.string().optional(),
-  shareableForInterlibraryLoan: z.boolean().optional(),
   // RDA 3M elements + authority-control links — all optional at the schema level, same
   // "trim/default in the repository" convention as the other cataloguing fields above.
   contentType: z.string().optional(),
@@ -1253,7 +1241,6 @@ const libraryResourceInputSchema = z.object({
   edition: input.edition ?? '',
   classification: input.classification ?? '',
   barcode: input.barcode ?? '',
-  shareableForInterlibraryLoan: input.shareableForInterlibraryLoan ?? false,
   contentType: input.contentType ?? '',
   mediaType: input.mediaType ?? '',
   carrierType: input.carrierType ?? '',
@@ -1324,9 +1311,10 @@ const libraryFineInputSchema = z.object({
   fineStatus: z.enum(['none', 'owed', 'waived', 'paid']),
 });
 
-const libraryInterlibraryRequestInputSchema = z.object({
-  lendingCompanyId: z.string().min(1),
-  lendingResourceId: z.string().min(1),
+const libraryBranchLoanRequestInputSchema = z.object({
+  borrowingBranchId: z.string().min(1),
+  lendingBranchId: z.string().min(1),
+  resourceId: z.string().min(1),
   borrowingStudentId: z.string().min(1),
 });
 
@@ -2565,20 +2553,6 @@ app.get('/api/bootstrap', async (request, response, next) => {
     // "give the client everything it needs on load" call every profile makes — the client uses
     // it to hide plan-gated nav items (see plan-features.ts on both sides). libraryManagementEnabled
     // rides along the same way, for the Library-plan-gated Library nav item.
-    // libraryAvailableCopies, however, has to be adjusted here rather than inside getBootstrap —
-    // repository.ts has no idea interlibrary loans exist at all (see
-    // interlibrary-loan-repository.ts's own top-of-file comment on why that's a deliberate, one-
-    // directional exception: a book this company is lending out via an approved/sent interlibrary
-    // loan is just as unavailable locally as one checked out to one of its own students, and
-    // every role that can see availability at all needs to see it correctly.
-    if (bootstrap.libraryAvailableCopies && request.libraryManagementEnabled) {
-      const outgoingLoans = await getActiveOutgoingInterlibraryLoanCounts(request.authIdentity!.companyId!);
-      for (const [resourceId, count] of Object.entries(outgoingLoans)) {
-        if (bootstrap.libraryAvailableCopies[resourceId] !== undefined) {
-          bootstrap.libraryAvailableCopies[resourceId] = Math.max(0, bootstrap.libraryAvailableCopies[resourceId] - count);
-        }
-      }
-    }
     response.json({ ...bootstrap, plan: request.companyPlan, libraryManagementEnabled: request.libraryManagementEnabled === true });
   } catch (error) {
     next(error);
@@ -4988,154 +4962,127 @@ app.put('/api/library/holds/:holdId/fulfill', requireAdministrator, requireLibra
   }
 });
 
-// Interlibrary loans: the one deliberate, narrow exception to this app's per-company data
-// isolation — see interlibrary-loan-repository.ts's own top-of-file comment for exactly what
-// crosses the company boundary and why it's safe. Deliberately NOT riding along in GET
-// /api/bootstrap (unlike the rest of Library Management) — search/list here read every other
-// company's own data, which is categorically more expensive than bootstrap's usual same-document
-// reads, and interlibrary loans are an occasional, explicitly admin-triggered action.
-app.get('/api/library/interlibrary/search', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+// Branch loans: one branch borrows a book from another branch's stock on behalf of one of its
+// own students — see LibraryBranchLoanRequestRecord's own comment. Always within one company, so
+// (unlike the search route below's old cross-company ancestor) this is cheap enough to just ride
+// along in GET /api/bootstrap — no dedicated list route here.
+const branchLoanErrorMessages: Record<string, string> = {
+  'same-branch': 'That book is already available at this branch — no need to borrow it from itself.',
+  'borrowing-branch-not-found': 'That borrowing branch could not be found.',
+  'lending-branch-not-found': 'That lending branch could not be found.',
+  'student-not-found': 'Learner not found.',
+  'resource-not-found': 'That book is no longer in the catalog.',
+  'no-copies-available': 'No copies of this book are available to borrow from that branch right now.',
+  'not-found': 'Branch loan request not found.',
+  'invalid-status': 'This request is not in a state that allows that action.',
+};
+
+app.get('/api/library/branch-loans/search', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
+    const repository = request.repository!;
     const query = typeof request.query['query'] === 'string' ? request.query['query'] : '';
-    const results = await searchInterlibraryNetwork(query, request.authIdentity!.companyId!);
+    const borrowingBranchId = typeof request.query['borrowingBranchId'] === 'string' ? request.query['borrowingBranchId'] : '';
+    const results = await repository.searchLibraryBranchLoanNetwork(query, borrowingBranchId);
     response.json(results);
   } catch (error) {
     next(error);
   }
 });
 
-app.get('/api/library/interlibrary/requests', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.post('/api/library/branch-loans', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
-    const results = await listInterlibraryLoanRequestsForCompany(request.authIdentity!.companyId!);
-    response.json(results);
+    const repository = request.repository!;
+    const body = libraryBranchLoanRequestInputSchema.parse(request.body);
+    const result = await repository.createLibraryBranchLoanRequest(body.borrowingBranchId, body.borrowingStudentId, body.lendingBranchId, body.resourceId);
+    if ('errorCode' in result) {
+      response.status(result.errorCode === 'no-copies-available' ? 409 : 404).json({ message: branchLoanErrorMessages[result.errorCode] });
+      return;
+    }
+    response.status(201).json(result);
   } catch (error) {
     next(error);
   }
 });
 
-app.post('/api/library/interlibrary/requests', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.put('/api/library/branch-loans/:requestId/approve', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
-    const body = libraryInterlibraryRequestInputSchema.parse(request.body);
-    const result = await createInterlibraryLoanRequest(request.authIdentity!.companyId!, body.borrowingStudentId, body.lendingCompanyId, body.lendingResourceId);
-
+    const repository = request.repository!;
+    const result = await repository.decideLibraryBranchLoanRequest(request.params['requestId'] as string, 'approved');
     if ('errorCode' in result) {
-      const messagesByCode: Record<typeof result.errorCode, string> = {
-        'same-company': 'You already own this book — no need to borrow it from yourself.',
-        'borrowing-company-not-found': 'Your own company record could not be found.',
-        'lending-company-not-found': 'That library could not be found.',
-        'student-not-found': 'Learner not found.',
-        'resource-not-found': 'That book is no longer in that library\'s catalog.',
-        'not-shareable': 'That library is no longer offering this book for interlibrary loan.',
-        'no-copies-available': 'No copies of this book are available for interlibrary loan right now.',
-      };
-      response.status(result.errorCode === 'no-copies-available' ? 409 : 404).json({ message: messagesByCode[result.errorCode] });
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({ message: branchLoanErrorMessages[result.errorCode] });
       return;
     }
-
-    // The creator is always the borrower.
-    response.status(201).json(toInterlibraryLoanView(result, 'borrower'));
+    response.json(result);
   } catch (error) {
     next(error);
   }
 });
 
-// Shared by every interlibrary loan status-transition route below — each repository function
-// reports the same errorCode shape.
-function respondWithInterlibraryLoanActionError(response: express.Response, errorCode: 'not-found' | 'wrong-company' | 'invalid-status' | 'no-copies-available'): void {
-  const messagesByCode: Record<typeof errorCode, string> = {
-    'not-found': 'Interlibrary loan request not found.',
-    'wrong-company': 'This request does not belong to your library.',
-    'invalid-status': 'This request is not in a state that allows that action.',
-    'no-copies-available': 'No copies of this book are available for interlibrary loan right now.',
-  };
-  response.status(errorCode === 'not-found' ? 404 : 409).json({ message: messagesByCode[errorCode] });
-}
-
-// Same callerRole/borrowingStudentId-redaction shape as listInterlibraryLoanRequestsForCompany's
-// own view — every mutation route below hands its result straight back to whichever company
-// just acted on it, so that company's role in this one record is already known from which
-// action it called, not from comparing ids.
-function toInterlibraryLoanView(record: InterlibraryLoanRequestRecord, callerRole: 'borrower' | 'lender') {
-  if (callerRole === 'borrower') {
-    return { ...record, callerRole };
-  }
-  const { borrowingStudentId: _borrowingStudentId, ...withoutStudent } = record;
-  return { ...withoutStudent, callerRole };
-}
-
-app.put('/api/library/interlibrary/requests/:requestId/approve', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.put('/api/library/branch-loans/:requestId/decline', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
-    const result = await decideInterlibraryLoanRequest(request.params['requestId'] as string, request.authIdentity!.companyId!, 'approved');
+    const repository = request.repository!;
+    const result = await repository.decideLibraryBranchLoanRequest(request.params['requestId'] as string, 'declined');
     if ('errorCode' in result) {
-      respondWithInterlibraryLoanActionError(response, result.errorCode);
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({ message: branchLoanErrorMessages[result.errorCode] });
       return;
     }
-    response.json(toInterlibraryLoanView(result, 'lender'));
+    response.json(result);
   } catch (error) {
     next(error);
   }
 });
 
-app.put('/api/library/interlibrary/requests/:requestId/decline', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.put('/api/library/branch-loans/:requestId/sent', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
-    const result = await decideInterlibraryLoanRequest(request.params['requestId'] as string, request.authIdentity!.companyId!, 'declined');
+    const repository = request.repository!;
+    const result = await repository.markLibraryBranchLoanSent(request.params['requestId'] as string);
     if ('errorCode' in result) {
-      respondWithInterlibraryLoanActionError(response, result.errorCode);
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({ message: branchLoanErrorMessages[result.errorCode] });
       return;
     }
-    response.json(toInterlibraryLoanView(result, 'lender'));
+    response.json(result);
   } catch (error) {
     next(error);
   }
 });
 
-app.put('/api/library/interlibrary/requests/:requestId/sent', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.put('/api/library/branch-loans/:requestId/returned', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
-    const result = await markInterlibraryLoanSent(request.params['requestId'] as string, request.authIdentity!.companyId!);
+    const repository = request.repository!;
+    const result = await repository.markLibraryBranchLoanReturned(request.params['requestId'] as string);
     if ('errorCode' in result) {
-      respondWithInterlibraryLoanActionError(response, result.errorCode);
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({ message: branchLoanErrorMessages[result.errorCode] });
       return;
     }
-    response.json(toInterlibraryLoanView(result, 'lender'));
+    response.json(result);
   } catch (error) {
     next(error);
   }
 });
 
-app.put('/api/library/interlibrary/requests/:requestId/returned', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.put('/api/library/branch-loans/:requestId/close', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
-    const result = await markInterlibraryLoanReturned(request.params['requestId'] as string, request.authIdentity!.companyId!);
+    const repository = request.repository!;
+    const result = await repository.closeLibraryBranchLoanRequest(request.params['requestId'] as string);
     if ('errorCode' in result) {
-      respondWithInterlibraryLoanActionError(response, result.errorCode);
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({ message: branchLoanErrorMessages[result.errorCode] });
       return;
     }
-    response.json(toInterlibraryLoanView(result, 'borrower'));
+    response.json(result);
   } catch (error) {
     next(error);
   }
 });
 
-app.put('/api/library/interlibrary/requests/:requestId/close', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
+app.put('/api/library/branch-loans/:requestId/cancel', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
   try {
-    const result = await closeInterlibraryLoanRequest(request.params['requestId'] as string, request.authIdentity!.companyId!);
+    const repository = request.repository!;
+    const result = await repository.cancelLibraryBranchLoanRequest(request.params['requestId'] as string);
     if ('errorCode' in result) {
-      respondWithInterlibraryLoanActionError(response, result.errorCode);
+      response.status(result.errorCode === 'not-found' ? 404 : 409).json({ message: branchLoanErrorMessages[result.errorCode] });
       return;
     }
-    response.json(toInterlibraryLoanView(result, 'lender'));
-  } catch (error) {
-    next(error);
-  }
-});
-
-app.put('/api/library/interlibrary/requests/:requestId/cancel', requireAdministrator, requireLibraryManagement, async (request, response, next) => {
-  try {
-    const result = await cancelInterlibraryLoanRequest(request.params['requestId'] as string, request.authIdentity!.companyId!);
-    if ('errorCode' in result) {
-      respondWithInterlibraryLoanActionError(response, result.errorCode);
-      return;
-    }
-    response.json(toInterlibraryLoanView(result, 'borrower'));
+    response.json(result);
   } catch (error) {
     next(error);
   }

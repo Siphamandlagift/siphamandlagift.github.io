@@ -182,6 +182,7 @@ export function createDefaultData(companyId = ''): LmsDataStore {
     libraryAuthorities: [],
     libraryBranches: [],
     libraryBranchTransfers: [],
+    libraryBranchLoanRequests: [],
     auditLogs: [],
     updatedAt: new Date().toISOString(),
     currentKpiYear: new Date().getFullYear(),

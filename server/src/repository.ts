@@ -104,6 +104,7 @@ import {
   LibraryBranchRecord,
   LibraryBranchTransferInput,
   LibraryBranchTransferRecord,
+  LibraryBranchLoanRequestRecord,
   LibraryBudgetInput,
   LibraryBudgetRecord,
   LibraryOrderInput,
@@ -186,6 +187,7 @@ export const firestoreCollectionNames = [
   'libraryAuthorities',
   'libraryBranches',
   'libraryBranchTransfers',
+  'libraryBranchLoanRequests',
   'auditLogs',
 ] as const satisfies readonly FirestoreCollectionName[];
 
@@ -611,11 +613,104 @@ export function computeLibraryAvailableCopies(data: LmsDataStore): Record<string
     }
   }
 
+  // A copy committed to an 'approved'/'sent' branch loan (see LibraryBranchLoanRequestRecord) is
+  // just as unavailable company-wide as one checked out — it's on its way to a different branch
+  // for one of that branch's own students. 'requested' doesn't count yet (nothing has been
+  // committed), and 'returned'/'closed'/'declined'/'cancelled' no longer count either.
+  const outgoingLoanCounts = new Map<string, number>();
+  for (const loan of data.libraryBranchLoanRequests) {
+    if (loan.status === 'approved' || loan.status === 'sent') {
+      outgoingLoanCounts.set(loan.resourceId, (outgoingLoanCounts.get(loan.resourceId) ?? 0) + 1);
+    }
+  }
+
   const result: Record<string, number> = {};
   for (const resource of data.libraryResources) {
     if (resource.type === 'book') {
-      result[resource.id] = (resource.totalCopies ?? 0) - (activeCounts.get(resource.id) ?? 0) - (unavailableCopyCounts.get(resource.id) ?? 0);
+      result[resource.id] = (resource.totalCopies ?? 0)
+        - (activeCounts.get(resource.id) ?? 0)
+        - (unavailableCopyCounts.get(resource.id) ?? 0)
+        - (outgoingLoanCounts.get(resource.id) ?? 0);
     }
+  }
+  return result;
+}
+
+// One row in a branch loan search result — which OTHER branch has this title, and how many
+// copies of it are currently available there (see LmsRepository.searchLibraryBranchLoanNetwork).
+export type LibraryBranchLoanNetworkSearchResult = {
+  lendingBranchId: string;
+  lendingBranchName: string;
+  resourceId: string;
+  title: string;
+  author: string;
+  language: string;
+  availableCopies: number;
+};
+
+// Same idea as computeLibraryAvailableCopies, but broken out per branch — used by Branch Loans'
+// own search (see searchLibraryBranchLoanNetwork) to find which OTHER branch actually has a copy
+// available, not just whether the company as a whole does. Follows the same tracked-copies-else-
+// resource.location fallback as libraryResourceHasCopyAtBranch on the client: once a resource has
+// any individually tracked copies, those copies' own locations are the only thing that counts —
+// resource.location (and the untracked remainder of totalCopies) is ignored entirely rather than
+// double-counted. A resource with no tracked copies at all is treated as entirely at its one
+// resource.location, for its full totalCopies.
+export function computeLibraryAvailableCopiesByBranch(data: LmsDataStore): Record<string, Record<string, number>> {
+  const checkoutCountsByResourceAndBranch = new Map<string, Map<string, number>>();
+  for (const checkout of data.libraryCheckouts) {
+    if (checkout.status !== 'checked-out') {
+      continue;
+    }
+    const byBranch = checkoutCountsByResourceAndBranch.get(checkout.bookId) ?? new Map<string, number>();
+    byBranch.set(checkout.branchId, (byBranch.get(checkout.branchId) ?? 0) + 1);
+    checkoutCountsByResourceAndBranch.set(checkout.bookId, byBranch);
+  }
+
+  const outgoingLoanCountsByResourceAndBranch = new Map<string, Map<string, number>>();
+  for (const loan of data.libraryBranchLoanRequests) {
+    if (loan.status !== 'approved' && loan.status !== 'sent') {
+      continue;
+    }
+    const byBranch = outgoingLoanCountsByResourceAndBranch.get(loan.resourceId) ?? new Map<string, number>();
+    byBranch.set(loan.lendingBranchId, (byBranch.get(loan.lendingBranchId) ?? 0) + 1);
+    outgoingLoanCountsByResourceAndBranch.set(loan.resourceId, byBranch);
+  }
+
+  const trackedCopiesByResource = new Map<string, LibraryItemCopyRecord[]>();
+  for (const copy of data.libraryItemCopies) {
+    const copies = trackedCopiesByResource.get(copy.resourceId) ?? [];
+    copies.push(copy);
+    trackedCopiesByResource.set(copy.resourceId, copies);
+  }
+
+  const result: Record<string, Record<string, number>> = {};
+  for (const resource of data.libraryResources) {
+    if (resource.type !== 'book') {
+      continue;
+    }
+
+    const checkoutsByBranch = checkoutCountsByResourceAndBranch.get(resource.id) ?? new Map<string, number>();
+    const outgoingLoansByBranch = outgoingLoanCountsByResourceAndBranch.get(resource.id) ?? new Map<string, number>();
+    const trackedCopies = trackedCopiesByResource.get(resource.id) ?? [];
+    const byBranch: Record<string, number> = {};
+
+    if (trackedCopies.length > 0) {
+      const goodCopyCountByBranch = new Map<string, number>();
+      for (const copy of trackedCopies) {
+        if (copy.condition !== 'good') {
+          continue;
+        }
+        goodCopyCountByBranch.set(copy.location, (goodCopyCountByBranch.get(copy.location) ?? 0) + 1);
+      }
+      for (const [branchId, copyCount] of goodCopyCountByBranch) {
+        byBranch[branchId] = Math.max(0, copyCount - (checkoutsByBranch.get(branchId) ?? 0) - (outgoingLoansByBranch.get(branchId) ?? 0));
+      }
+    } else if (resource.location) {
+      byBranch[resource.location] = Math.max(0, (resource.totalCopies ?? 0) - (checkoutsByBranch.get(resource.location) ?? 0) - (outgoingLoansByBranch.get(resource.location) ?? 0));
+    }
+
+    result[resource.id] = byBranch;
   }
   return result;
 }
@@ -1602,6 +1697,7 @@ function normalizeData(data: LmsDataStore): LmsDataStore {
     libraryAuthorities: data.libraryAuthorities ?? defaults.libraryAuthorities,
     libraryBranches: data.libraryBranches ?? defaults.libraryBranches,
     libraryBranchTransfers: data.libraryBranchTransfers ?? defaults.libraryBranchTransfers,
+    libraryBranchLoanRequests: data.libraryBranchLoanRequests ?? defaults.libraryBranchLoanRequests,
     auditLogs: data.auditLogs ?? defaults.auditLogs,
     updatedAt: data.updatedAt || new Date().toISOString(),
     currentKpiYear,
@@ -1874,6 +1970,8 @@ export class LmsRepository {
         libraryAuthorities: data.libraryAuthorities,
         libraryBranches: data.libraryBranches,
         libraryBranchTransfers: data.libraryBranchTransfers,
+        // Administrator only, same reasoning as libraryCheckouts/libraryHolds above.
+        libraryBranchLoanRequests: isAdministrator ? data.libraryBranchLoanRequests : [],
         // Administrator only — see LmsBootstrapResponse.auditLogs' own comment. A training
         // manager takes this same privileged branch but never sees another user's security
         // events.
@@ -4886,8 +4984,6 @@ export class LmsRepository {
       edition: input.edition.trim(),
       classification: input.classification.trim(),
       barcode,
-      // Only a 'book' can ever be shared for interlibrary loan — see this field's own comment.
-      shareableForInterlibraryLoan: input.type === 'book' && input.shareableForInterlibraryLoan === true,
       contentType: input.contentType.trim(),
       mediaType: input.mediaType.trim(),
       carrierType: input.carrierType.trim(),
@@ -4947,7 +5043,6 @@ export class LmsRepository {
       edition: input.edition.trim(),
       classification: input.classification.trim(),
       barcode,
-      shareableForInterlibraryLoan: input.type === 'book' && input.shareableForInterlibraryLoan === true,
       contentType: input.contentType.trim(),
       mediaType: input.mediaType.trim(),
       carrierType: input.carrierType.trim(),
@@ -5404,10 +5499,10 @@ export class LmsRepository {
 
   // Branch transfers: moving one specific tracked copy from the branch it's currently at to a
   // different one — see LibraryBranchTransferRecord's own comment on why this never needs a
-  // second party's approval the way Interlibrary Loans does. 'requested' is the only status a
+  // second party's approval the way Branch Loans does. 'requested' is the only status a
   // transfer is ever created with; completeLibraryBranchTransfer/cancelLibraryBranchTransfer are
   // the only two ways out of it, same two-way-door shape as every other status-transition method
-  // in this file (e.g. decideInterlibraryLoanRequest).
+  // in this file (e.g. decideLibraryBranchLoanRequest).
   async createLibraryBranchTransfer(input: LibraryBranchTransferInput): Promise<LibraryBranchTransferRecord | { errorCode: 'copy-not-found' | 'branch-not-found' | 'same-branch' | 'transfer-already-pending' }> {
     const data = await this.read();
     const copy = data.libraryItemCopies.find((entry) => entry.id === input.copyId);
@@ -5478,6 +5573,200 @@ export class LmsRepository {
     data.libraryBranchTransfers[transferIndex] = updatedTransfer;
     await this.write(data);
     return updatedTransfer;
+  }
+
+  // Branch loans: one branch borrows a book from another branch's stock on behalf of one of its
+  // own students, when a title isn't available where that student actually is — see
+  // LibraryBranchLoanRequestRecord's own comment for why this keeps the fuller approve/decline/
+  // sent/returned/closed lifecycle rather than Branch Transfer's plain no-approval shape.
+  async searchLibraryBranchLoanNetwork(query: string, excludeBranchId: string): Promise<LibraryBranchLoanNetworkSearchResult[]> {
+    const data = await this.read();
+    const normalizedQuery = query.trim().toLowerCase();
+    const availableCopiesByBranch = computeLibraryAvailableCopiesByBranch(data);
+    const branchNameById = new Map(data.libraryBranches.map((branch) => [branch.id, branch.name]));
+
+    const results: LibraryBranchLoanNetworkSearchResult[] = [];
+    for (const resource of data.libraryResources) {
+      if (resource.type !== 'book') {
+        continue;
+      }
+      if (
+        normalizedQuery
+        && !resource.title.toLowerCase().includes(normalizedQuery)
+        && !resource.author.toLowerCase().includes(normalizedQuery)
+      ) {
+        continue;
+      }
+
+      const availabilityByBranch = availableCopiesByBranch[resource.id] ?? {};
+      for (const [branchId, availableCopies] of Object.entries(availabilityByBranch)) {
+        if (branchId === excludeBranchId) {
+          continue;
+        }
+        results.push({
+          lendingBranchId: branchId,
+          lendingBranchName: branchNameById.get(branchId) ?? 'Unknown branch',
+          resourceId: resource.id,
+          title: resource.title,
+          author: resource.author,
+          language: resource.language,
+          availableCopies,
+        });
+      }
+    }
+
+    return results.sort((left, right) => left.title.localeCompare(right.title));
+  }
+
+  async createLibraryBranchLoanRequest(
+    borrowingBranchId: string,
+    borrowingStudentId: string,
+    lendingBranchId: string,
+    resourceId: string,
+  ): Promise<LibraryBranchLoanRequestRecord | { errorCode: 'same-branch' | 'borrowing-branch-not-found' | 'lending-branch-not-found' | 'student-not-found' | 'resource-not-found' | 'no-copies-available' }> {
+    if (borrowingBranchId === lendingBranchId) {
+      return { errorCode: 'same-branch' };
+    }
+
+    const data = await this.read();
+    if (!data.libraryBranches.some((branch) => branch.id === borrowingBranchId)) {
+      return { errorCode: 'borrowing-branch-not-found' };
+    }
+    if (!data.libraryBranches.some((branch) => branch.id === lendingBranchId)) {
+      return { errorCode: 'lending-branch-not-found' };
+    }
+    if (!data.students.some((student) => student.id === borrowingStudentId)) {
+      return { errorCode: 'student-not-found' };
+    }
+
+    const resource = data.libraryResources.find((entry) => entry.id === resourceId);
+    if (!resource || resource.type !== 'book') {
+      return { errorCode: 'resource-not-found' };
+    }
+
+    const availableCopiesByBranch = computeLibraryAvailableCopiesByBranch(data);
+    const available = availableCopiesByBranch[resourceId]?.[lendingBranchId] ?? 0;
+    if (available <= 0) {
+      return { errorCode: 'no-copies-available' };
+    }
+
+    const request: LibraryBranchLoanRequestRecord = {
+      id: `library-branch-loan-${Date.now()}`,
+      status: 'requested',
+      borrowingBranchId,
+      borrowingStudentId,
+      lendingBranchId,
+      resourceId,
+      title: resource.title,
+      author: resource.author,
+      language: resource.language,
+      requestedAt: new Date().toISOString(),
+      decidedAt: null,
+      sentAt: null,
+      returnedAt: null,
+      closedAt: null,
+      cancelledAt: null,
+      notes: '',
+    };
+
+    data.libraryBranchLoanRequests.push(request);
+    await this.write(data);
+    return request;
+  }
+
+  async decideLibraryBranchLoanRequest(requestId: string, decision: 'approved' | 'declined'): Promise<LibraryBranchLoanRequestRecord | { errorCode: 'not-found' | 'invalid-status' | 'no-copies-available' }> {
+    const data = await this.read();
+    const requestIndex = data.libraryBranchLoanRequests.findIndex((entry) => entry.id === requestId);
+    if (requestIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const request = data.libraryBranchLoanRequests[requestIndex];
+    if (request.status !== 'requested') {
+      return { errorCode: 'invalid-status' };
+    }
+
+    if (decision === 'approved') {
+      // Re-check availability right before committing — it may have changed since this request
+      // was made (e.g. another pending request for the same book/branch got approved first).
+      const availableCopiesByBranch = computeLibraryAvailableCopiesByBranch(data);
+      const available = availableCopiesByBranch[request.resourceId]?.[request.lendingBranchId] ?? 0;
+      if (available <= 0) {
+        return { errorCode: 'no-copies-available' };
+      }
+    }
+
+    const updated: LibraryBranchLoanRequestRecord = { ...request, status: decision, decidedAt: new Date().toISOString() };
+    data.libraryBranchLoanRequests[requestIndex] = updated;
+    await this.write(data);
+    return updated;
+  }
+
+  async markLibraryBranchLoanSent(requestId: string): Promise<LibraryBranchLoanRequestRecord | { errorCode: 'not-found' | 'invalid-status' }> {
+    const data = await this.read();
+    const requestIndex = data.libraryBranchLoanRequests.findIndex((entry) => entry.id === requestId);
+    if (requestIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const request = data.libraryBranchLoanRequests[requestIndex];
+    if (request.status !== 'approved') {
+      return { errorCode: 'invalid-status' };
+    }
+
+    const updated: LibraryBranchLoanRequestRecord = { ...request, status: 'sent', sentAt: new Date().toISOString() };
+    data.libraryBranchLoanRequests[requestIndex] = updated;
+    await this.write(data);
+    return updated;
+  }
+
+  async markLibraryBranchLoanReturned(requestId: string): Promise<LibraryBranchLoanRequestRecord | { errorCode: 'not-found' | 'invalid-status' }> {
+    const data = await this.read();
+    const requestIndex = data.libraryBranchLoanRequests.findIndex((entry) => entry.id === requestId);
+    if (requestIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const request = data.libraryBranchLoanRequests[requestIndex];
+    if (request.status !== 'sent') {
+      return { errorCode: 'invalid-status' };
+    }
+
+    const updated: LibraryBranchLoanRequestRecord = { ...request, status: 'returned', returnedAt: new Date().toISOString() };
+    data.libraryBranchLoanRequests[requestIndex] = updated;
+    await this.write(data);
+    return updated;
+  }
+
+  async closeLibraryBranchLoanRequest(requestId: string): Promise<LibraryBranchLoanRequestRecord | { errorCode: 'not-found' | 'invalid-status' }> {
+    const data = await this.read();
+    const requestIndex = data.libraryBranchLoanRequests.findIndex((entry) => entry.id === requestId);
+    if (requestIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const request = data.libraryBranchLoanRequests[requestIndex];
+    if (request.status !== 'returned') {
+      return { errorCode: 'invalid-status' };
+    }
+
+    const updated: LibraryBranchLoanRequestRecord = { ...request, status: 'closed', closedAt: new Date().toISOString() };
+    data.libraryBranchLoanRequests[requestIndex] = updated;
+    await this.write(data);
+    return updated;
+  }
+
+  async cancelLibraryBranchLoanRequest(requestId: string): Promise<LibraryBranchLoanRequestRecord | { errorCode: 'not-found' | 'invalid-status' }> {
+    const data = await this.read();
+    const requestIndex = data.libraryBranchLoanRequests.findIndex((entry) => entry.id === requestId);
+    if (requestIndex === -1) {
+      return { errorCode: 'not-found' };
+    }
+    const request = data.libraryBranchLoanRequests[requestIndex];
+    if (request.status !== 'requested' && request.status !== 'approved') {
+      return { errorCode: 'invalid-status' };
+    }
+
+    const updated: LibraryBranchLoanRequestRecord = { ...request, status: 'cancelled', cancelledAt: new Date().toISOString() };
+    data.libraryBranchLoanRequests[requestIndex] = updated;
+    await this.write(data);
+    return updated;
   }
 
   async createLibraryBudget(input: LibraryBudgetInput) {
@@ -6558,6 +6847,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryAuthorities,
       libraryBranches,
       libraryBranchTransfers,
+      libraryBranchLoanRequests,
       auditLogs,
     ] = await Promise.all([
       this.storeDocument.get(),
@@ -6597,6 +6887,7 @@ class FirestoreLmsRepository extends LmsRepository {
       this.readCollection('libraryAuthorities'),
       this.readCollection('libraryBranches'),
       this.readCollection('libraryBranchTransfers'),
+      this.readCollection('libraryBranchLoanRequests'),
       this.readCollection('auditLogs'),
     ]);
 
@@ -6686,6 +6977,7 @@ class FirestoreLmsRepository extends LmsRepository {
       libraryAuthorities,
       libraryBranches,
       libraryBranchTransfers,
+      libraryBranchLoanRequests,
       auditLogs,
       updatedAt: storeData?.updatedAt ?? defaults.updatedAt,
       currentKpiYear: storeData?.currentKpiYear ?? defaults.currentKpiYear,
