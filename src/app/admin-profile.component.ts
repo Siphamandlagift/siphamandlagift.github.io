@@ -8164,6 +8164,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
               @if (librarySubPanel() === 'serials') {
               <section class="admin-section-card">
+                <div class="admin-chip-row">
+                  <button type="button" class="admin-inline-btn" [class.active]="serialsTab() === 'titles'" (click)="serialsTab.set('titles')">Titles</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="serialsTab() === 'issues'" (click)="serialsTab.set('issues')">Issues</button>
+                </div>
+              </section>
+
+              @if (serialsTab() === 'titles') {
+              <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Serials — Titles</p>
                   <button type="button" class="admin-secondary-btn" (click)="openAddLibrarySerialForm()">Add Serial</button>
@@ -8214,7 +8222,9 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
 
+              @if (serialsTab() === 'issues') {
               <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Serials — Issues</p>
@@ -8275,6 +8285,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
               }
 
               @if (librarySubPanel() === 'digital-repository') {
@@ -23096,6 +23107,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   // Holds bundles the create-hold form with the pending-holds list below it — same split.
   readonly holdsTab = signal<'create' | 'pending'>('create');
+
+  // Serials bundles the serial-titles registry with the unrelated issues list below it — same split.
+  readonly serialsTab = signal<'titles' | 'issues'>('titles');
 
   // Newest first — the server returns bootstrap's array in plain insertion order.
   readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
