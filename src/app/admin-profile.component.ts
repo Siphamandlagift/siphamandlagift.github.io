@@ -7393,6 +7393,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
               @if (librarySubPanel() === 'holds') {
               <section class="admin-section-card">
+                <div class="admin-chip-row">
+                  <button type="button" class="admin-inline-btn" [class.active]="holdsTab() === 'create'" (click)="holdsTab.set('create')">Create Hold</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="holdsTab() === 'pending'" (click)="holdsTab.set('pending')">Pending Holds</button>
+                </div>
+              </section>
+
+              @if (holdsTab() === 'create') {
+              <section class="admin-section-card">
                 <div class="section-heading-block">
                   <p class="eyebrow">Holds</p>
                 </div>
@@ -7457,7 +7465,11 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                     </button>
                   </div>
                 </div>
+              </section>
+              }
 
+              @if (holdsTab() === 'pending') {
+              <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Pending holds</p>
                   <input
@@ -7505,6 +7517,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
               }
 
               @if (librarySubPanel() === 'borrower-lookup') {
@@ -23080,6 +23093,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   // Checkout bundles the new-checkout form with the checked-out/returns list below it — same split.
   readonly checkoutTab = signal<'checkout' | 'checked-out'>('checkout');
+
+  // Holds bundles the create-hold form with the pending-holds list below it — same split.
+  readonly holdsTab = signal<'create' | 'pending'>('create');
 
   // Newest first — the server returns bootstrap's array in plain insertion order.
   readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
