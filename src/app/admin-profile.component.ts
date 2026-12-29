@@ -7108,6 +7108,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
               @if (librarySubPanel() === 'branches') {
               <section class="admin-section-card">
+                <div class="admin-chip-row">
+                  <button type="button" class="admin-inline-btn" [class.active]="branchesTab() === 'branches'" (click)="branchesTab.set('branches')">Branches</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="branchesTab() === 'transfers'" (click)="branchesTab.set('transfers')">Pending Transfers</button>
+                </div>
+              </section>
+
+              @if (branchesTab() === 'branches') {
+              <section class="admin-section-card">
                 <div class="section-heading-block">
                   <p class="eyebrow">Branches</p>
                   <h2>Physical locations within this library</h2>
@@ -7172,7 +7180,11 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   }
                   </div>
                 </div>
+              </section>
+              }
 
+              @if (branchesTab() === 'transfers') {
+              <section class="admin-section-card">
                 <div class="section-heading-block">
                   <h2>Pending transfers</h2>
                   <p class="section-copy">Copies on their way from one branch to another — mark received once the copy physically arrives.</p>
@@ -7214,6 +7226,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
               }
 
               @if (librarySubPanel() === 'checkout') {
@@ -23050,6 +23063,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   // Catalog bundles the resource list with the unrelated Stock Takes list below it — same split.
   readonly catalogTab = signal<'resources' | 'stock-takes'>('resources');
+
+  // Branches bundles the branch registry with the unrelated pending-transfers list — same split.
+  readonly branchesTab = signal<'branches' | 'transfers'>('branches');
 
   // Newest first — the server returns bootstrap's array in plain insertion order.
   readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
