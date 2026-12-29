@@ -7781,6 +7781,16 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
               @if (librarySubPanel() === 'acquisitions') {
               <section class="admin-section-card">
+                <div class="admin-chip-row">
+                  <button type="button" class="admin-inline-btn" [class.active]="acquisitionsTab() === 'suppliers'" (click)="acquisitionsTab.set('suppliers')">Suppliers</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="acquisitionsTab() === 'budgets'" (click)="acquisitionsTab.set('budgets')">Budgets</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="acquisitionsTab() === 'orders'" (click)="acquisitionsTab.set('orders')">Orders</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="acquisitionsTab() === 'subscriptions'" (click)="acquisitionsTab.set('subscriptions')">Subscriptions</button>
+                </div>
+              </section>
+
+              @if (acquisitionsTab() === 'suppliers') {
+              <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Acquisitions — Suppliers</p>
                   <button type="button" class="admin-secondary-btn" (click)="openAddLibrarySupplierForm()">Add Supplier</button>
@@ -7831,7 +7841,9 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
 
+              @if (acquisitionsTab() === 'budgets') {
               <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Acquisitions — Budgets</p>
@@ -7885,7 +7897,9 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
 
+              @if (acquisitionsTab() === 'orders') {
               <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Acquisitions — Orders</p>
@@ -7958,7 +7972,9 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
 
+              @if (acquisitionsTab() === 'subscriptions') {
               <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Acquisitions — Subscriptions</p>
@@ -8024,6 +8040,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
               }
 
               @if (librarySubPanel() === 'legal-deposit') {
@@ -23015,6 +23032,10 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // they used to be two stacked sections on one screen, which got long once there were
   // several in-flight requests.
   readonly branchLoanTab = signal<'search' | 'requests'>('search');
+
+  // Acquisitions bundles four otherwise-unrelated record types on one screen — splitting them
+  // into tabs keeps each list focused instead of forcing a long scroll through all four.
+  readonly acquisitionsTab = signal<'suppliers' | 'budgets' | 'orders' | 'subscriptions'>('suppliers');
 
   // Newest first — the server returns bootstrap's array in plain insertion order.
   readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
