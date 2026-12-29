@@ -8344,99 +8344,108 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
               }
 
               @if (librarySubPanel() === 'notices-events') {
-                <div class="admin-snapshot-grid">
-                  <article class="admin-section-card">
-                    <div class="admin-section-card-header">
-                      <div class="admin-section-card-heading">
-                        <span class="admin-section-card-icon" aria-hidden="true">
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                            <path d="M3 11l18-5v12L3 14v-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
-                            <path d="M7 15v4a2 2 0 0 0 2 2h1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                          </svg>
-                        </span>
-                        <h2>Library notices</h2>
-                      </div>
-                      <span>{{ managerData.libraryAnnouncements().length }} posted</span>
-                    </div>
-
-                    <div class="admin-inline-form">
-                      <label>
-                        Title
-                        <input type="text" [formControl]="libraryAnnouncementTitleControl" placeholder="e.g. Library closed for stock take" (keyup.enter)="postLibraryAnnouncement()" />
-                      </label>
-                      <label>
-                        Message
-                        <textarea rows="2" [formControl]="libraryAnnouncementMessageControl" placeholder="Tell students what they need to know"></textarea>
-                      </label>
-                      @if (libraryAnnouncementError(); as message) {
-                        <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
-                      }
-                      <button type="button" class="admin-primary-btn" [disabled]="libraryAnnouncementSaving()" (click)="postLibraryAnnouncement()">Post notice</button>
-                    </div>
-
-                    <div class="admin-notice-list">
-                      @for (notice of managerData.libraryAnnouncements(); track notice.id) {
-                        <div class="admin-notice-row">
-                          <div class="admin-notice-copy">
-                            <strong>{{ notice.title }}</strong>
-                            <p>{{ notice.message }}</p>
-                          </div>
-                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryAnnouncement(notice)">Delete</button>
-                        </div>
-                      } @empty {
-                        <p class="admin-field-hint">No notices posted yet.</p>
-                      }
-                    </div>
-                  </article>
-
-                  <article class="admin-section-card">
-                    <div class="admin-section-card-header">
-                      <div class="admin-section-card-heading">
-                        <span class="admin-section-card-icon" aria-hidden="true">
-                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-                            <rect x="4" y="5.5" width="16" height="14" rx="2" stroke="currentColor" stroke-width="1.8"/>
-                            <path d="M4 9.5h16M8 3.5v3M16 3.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                          </svg>
-                        </span>
-                        <h2>Calendar events</h2>
-                      </div>
-                      <span>{{ managerData.libraryCalendarEvents().length }} added</span>
-                    </div>
-
-                    <div class="admin-inline-form">
-                      <label>
-                        Title
-                        <input type="text" [formControl]="libraryCalendarEventTitleControl" placeholder="e.g. Author talk" (keyup.enter)="saveLibraryCalendarEvent()" />
-                      </label>
-                      <label>
-                        Date
-                        <input type="date" [formControl]="libraryCalendarEventDateControl" (keyup.enter)="saveLibraryCalendarEvent()" />
-                      </label>
-                      <label>
-                        Description (optional)
-                        <input type="text" [formControl]="libraryCalendarEventDescriptionControl" placeholder="Details students should know" (keyup.enter)="saveLibraryCalendarEvent()" />
-                      </label>
-                      @if (libraryCalendarEventError(); as message) {
-                        <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
-                      }
-                      <button type="button" class="admin-primary-btn" [disabled]="libraryCalendarEventSaving()" (click)="saveLibraryCalendarEvent()">Add event</button>
-                    </div>
-
-                    <div class="admin-notice-list">
-                      @for (event of librarySortedCalendarEvents(); track event.id) {
-                        <div class="admin-notice-row">
-                          <div class="admin-notice-copy">
-                            <strong>{{ event.title }}</strong>
-                            <p>{{ event.date }}{{ event.description ? ' — ' + event.description : '' }}</p>
-                          </div>
-                          <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryCalendarEvent(event)">Delete</button>
-                        </div>
-                      } @empty {
-                        <p class="admin-field-hint">No calendar events added yet.</p>
-                      }
-                    </div>
-                  </article>
+              <section class="admin-section-card">
+                <div class="admin-chip-row">
+                  <button type="button" class="admin-inline-btn" [class.active]="noticesEventsTab() === 'notices'" (click)="noticesEventsTab.set('notices')">Notices</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="noticesEventsTab() === 'events'" (click)="noticesEventsTab.set('events')">Events</button>
                 </div>
+              </section>
+
+              @if (noticesEventsTab() === 'notices') {
+                <article class="admin-section-card">
+                  <div class="admin-section-card-header">
+                    <div class="admin-section-card-heading">
+                      <span class="admin-section-card-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                          <path d="M3 11l18-5v12L3 14v-3Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+                          <path d="M7 15v4a2 2 0 0 0 2 2h1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                      </span>
+                      <h2>Library notices</h2>
+                    </div>
+                    <span>{{ managerData.libraryAnnouncements().length }} posted</span>
+                  </div>
+
+                  <div class="admin-inline-form">
+                    <label>
+                      Title
+                      <input type="text" [formControl]="libraryAnnouncementTitleControl" placeholder="e.g. Library closed for stock take" (keyup.enter)="postLibraryAnnouncement()" />
+                    </label>
+                    <label>
+                      Message
+                      <textarea rows="2" [formControl]="libraryAnnouncementMessageControl" placeholder="Tell students what they need to know"></textarea>
+                    </label>
+                    @if (libraryAnnouncementError(); as message) {
+                      <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                    }
+                    <button type="button" class="admin-primary-btn" [disabled]="libraryAnnouncementSaving()" (click)="postLibraryAnnouncement()">Post notice</button>
+                  </div>
+
+                  <div class="admin-notice-list">
+                    @for (notice of managerData.libraryAnnouncements(); track notice.id) {
+                      <div class="admin-notice-row">
+                        <div class="admin-notice-copy">
+                          <strong>{{ notice.title }}</strong>
+                          <p>{{ notice.message }}</p>
+                        </div>
+                        <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryAnnouncement(notice)">Delete</button>
+                      </div>
+                    } @empty {
+                      <p class="admin-field-hint">No notices posted yet.</p>
+                    }
+                  </div>
+                </article>
+              }
+
+              @if (noticesEventsTab() === 'events') {
+                <article class="admin-section-card">
+                  <div class="admin-section-card-header">
+                    <div class="admin-section-card-heading">
+                      <span class="admin-section-card-icon" aria-hidden="true">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                          <rect x="4" y="5.5" width="16" height="14" rx="2" stroke="currentColor" stroke-width="1.8"/>
+                          <path d="M4 9.5h16M8 3.5v3M16 3.5v3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                        </svg>
+                      </span>
+                      <h2>Calendar events</h2>
+                    </div>
+                    <span>{{ managerData.libraryCalendarEvents().length }} added</span>
+                  </div>
+
+                  <div class="admin-inline-form">
+                    <label>
+                      Title
+                      <input type="text" [formControl]="libraryCalendarEventTitleControl" placeholder="e.g. Author talk" (keyup.enter)="saveLibraryCalendarEvent()" />
+                    </label>
+                    <label>
+                      Date
+                      <input type="date" [formControl]="libraryCalendarEventDateControl" (keyup.enter)="saveLibraryCalendarEvent()" />
+                    </label>
+                    <label>
+                      Description (optional)
+                      <input type="text" [formControl]="libraryCalendarEventDescriptionControl" placeholder="Details students should know" (keyup.enter)="saveLibraryCalendarEvent()" />
+                    </label>
+                    @if (libraryCalendarEventError(); as message) {
+                      <div class="admin-upload-feedback admin-upload-feedback-error" role="status" aria-live="polite">{{ message }}</div>
+                    }
+                    <button type="button" class="admin-primary-btn" [disabled]="libraryCalendarEventSaving()" (click)="saveLibraryCalendarEvent()">Add event</button>
+                  </div>
+
+                  <div class="admin-notice-list">
+                    @for (event of librarySortedCalendarEvents(); track event.id) {
+                      <div class="admin-notice-row">
+                        <div class="admin-notice-copy">
+                          <strong>{{ event.title }}</strong>
+                          <p>{{ event.date }}{{ event.description ? ' — ' + event.description : '' }}</p>
+                        </div>
+                        <button type="button" class="admin-inline-btn admin-inline-btn-danger" (click)="deleteLibraryCalendarEvent(event)">Delete</button>
+                      </div>
+                    } @empty {
+                      <p class="admin-field-hint">No calendar events added yet.</p>
+                    }
+                  </div>
+                </article>
+              }
               }
 
               @if (librarySubPanel() === 'help-desk') {
@@ -23110,6 +23119,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
 
   // Serials bundles the serial-titles registry with the unrelated issues list below it — same split.
   readonly serialsTab = signal<'titles' | 'issues'>('titles');
+
+  // Notices & Events bundles the unrelated announcements and calendar-events panels — same split.
+  readonly noticesEventsTab = signal<'notices' | 'events'>('notices');
 
   // Newest first — the server returns bootstrap's array in plain insertion order.
   readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
