@@ -6741,6 +6741,14 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
 
               @if (librarySubPanel() === 'catalog') {
               <section class="admin-section-card">
+                <div class="admin-chip-row">
+                  <button type="button" class="admin-inline-btn" [class.active]="catalogTab() === 'resources'" (click)="catalogTab.set('resources')">Resources</button>
+                  <button type="button" class="admin-inline-btn" [class.active]="catalogTab() === 'stock-takes'" (click)="catalogTab.set('stock-takes')">Stock Takes</button>
+                </div>
+              </section>
+
+              @if (catalogTab() === 'resources') {
+              <section class="admin-section-card">
                 <div class="admin-bulk-upload-panel">
                   <div class="admin-bulk-upload-actions">
                     <label class="admin-settings-field admin-report-download-field admin-bulk-upload-template-field">
@@ -6867,7 +6875,9 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
 
+              @if (catalogTab() === 'stock-takes') {
               <section class="admin-section-card">
                 <div class="admin-toolbar">
                   <p class="eyebrow">Stock Takes</p>
@@ -6921,6 +6931,7 @@ function libraryGenreValidator(control: AbstractControl): ValidationErrors | nul
                   </div>
                 </div>
               </section>
+              }
               }
 
               @if (librarySubPanel() === 'cataloguing') {
@@ -23036,6 +23047,9 @@ export class AdminProfileComponent implements OnInit, OnDestroy {
   // Acquisitions bundles four otherwise-unrelated record types on one screen — splitting them
   // into tabs keeps each list focused instead of forcing a long scroll through all four.
   readonly acquisitionsTab = signal<'suppliers' | 'budgets' | 'orders' | 'subscriptions'>('suppliers');
+
+  // Catalog bundles the resource list with the unrelated Stock Takes list below it — same split.
+  readonly catalogTab = signal<'resources' | 'stock-takes'>('resources');
 
   // Newest first — the server returns bootstrap's array in plain insertion order.
   readonly libraryBranchLoanRequests = computed(() => [...this.managerData.libraryBranchLoanRequests()].sort((left, right) => right.requestedAt.localeCompare(left.requestedAt)));
